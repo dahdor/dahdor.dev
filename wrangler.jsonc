@@ -1,0 +1,22 @@
+{
+  "name": "portfolio",
+  "compatibility_date": "2026-12-27",
+  "workers_dev": false,
+  "assets": {
+    "directory": "./dist",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none",
+  },
+  "env": {
+    "staging": {
+      "name": "portfolio-staging",
+      "workers_dev": false,
+      "routes": [{ "pattern": "staging.dahdor.dev", "custom_domain": true }],
+    },
+    "production": {
+      "name": "portfolio",
+      "workers_dev": false,
+      "routes": [{ "pattern": "dahdor.dev", "custom_domain": true }],
+    },
+  },
+}
