@@ -53,7 +53,8 @@ langBtn?.addEventListener('click', (e) => {
 const emailBtn = document.getElementById('nav-email') as HTMLButtonElement | null;
 let copyTimer = 0;
 
-emailBtn?.addEventListener('click', async (e) => {
+async function handleEmailClick(e: MouseEvent): Promise<void> {
+  if (!emailBtn) return;
   const email = emailBtn.dataset.email || 'dahdxr@gmail.com';
   let copied = false;
   try {
@@ -76,6 +77,10 @@ emailBtn?.addEventListener('click', async (e) => {
   }
 
   if (e.detail > 0) emailBtn.blur();
+}
+
+emailBtn?.addEventListener('click', (e) => {
+  void handleEmailClick(e);
 });
 
 window.addEventListener('beforeunload', () => {

@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+
 import * as THREE from 'three';
+
 import { HERO_ORBIT, ORBIT_BOUNDS, resolveSafeCameraPosition, shortestArcAzimuth } from './camera';
 import { evaluateRimDistance, sampleLandscapeHeight } from './terrain';
 

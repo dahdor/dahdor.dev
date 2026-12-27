@@ -53,7 +53,7 @@ export function resolvePreferredLang(languages: readonly string[], saved?: strin
 }
 
 export function detectInitialLang(): Lang {
-  let saved: string | null = null;
+  let saved: string | null;
   try {
     saved = window.localStorage.getItem(STORAGE_KEY);
   } catch {

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+
 import { DRAW_CALL_COUNT } from '../AuyanScene';
 import { MONUMENT_CENTER_X, MONUMENT_CENTER_Z } from '../terrain';
 import { MONUMENT_CENTER_GLSL } from './common';

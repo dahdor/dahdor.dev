@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+
 import { evaluateRimDistance, sampleLandscapeHeight } from './terrain';
 
 export interface OrbitTarget {

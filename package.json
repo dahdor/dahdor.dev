@@ -4,23 +4,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 4173",
-    "build": "vite build",
-    "preview": "vite preview --host 127.0.0.1 --port 4173",
-    "lint": "biome check .",
-    "format": "biome check --write .",
-    "typecheck": "tsc --noEmit",
-    "test": "bun test",
-    "check": "bun run lint && bun run typecheck && bun run test && bun run build"
+    "dev": "bun --hot scripts/dev.ts",
+    "build": "bun scripts/build.ts",
+    "preview": "bun scripts/preview.ts",
+    "verify": "bun fmt --check && bun lint --max-warnings=0 && bun check && bun test && bun run build"
   },
   "dependencies": {
     "three": "^0.175.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.12",
     "@types/bun": "^1.5.0",
-    "@types/three": "^0.175.0",
-    "typescript": "^5.8.3",
-    "vite": "^6.3.5"
+    "@types/three": "^0.175.0"
   }
 }

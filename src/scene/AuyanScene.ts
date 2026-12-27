@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+
 import {
   HERO_ORBIT,
   ORBIT_BOUNDS,
@@ -61,6 +62,7 @@ export class AuyanScene {
   private readonly pulseProgsUniform = { value: new Float32Array(MAX_CONCURRENT_PULSES) };
   private readonly pulseStrsUniform = { value: new Float32Array(MAX_CONCURRENT_PULSES) };
   private readonly uniformsToTick: Array<{ uTime: { value: number } }> = [];
+  private readonly disposables: Array<{ dispose(): void }> = [];
   private readonly onFirstInteract?: () => void;
 
   private rafId = 0;
@@ -168,6 +170,7 @@ export class AuyanScene {
       depthWrite: false,
     });
     this.uniformsToTick.push(uniforms);
+    this.disposables.push(geo, mat);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.renderOrder = 0;
     mesh.frustumCulled = false;
@@ -194,6 +197,7 @@ export class AuyanScene {
     mesh.renderOrder = 1;
     mesh.frustumCulled = false;
     this.uniformsToTick.push(uniforms);
+    this.disposables.push(geo, mat);
     this.scene.add(mesh);
   }
 
@@ -216,6 +220,7 @@ export class AuyanScene {
     mesh.renderOrder = 2;
     mesh.frustumCulled = false;
     this.uniformsToTick.push(uniforms);
+    this.disposables.push(geo, mat);
     this.scene.add(mesh);
   }
 
@@ -242,6 +247,7 @@ export class AuyanScene {
     points.renderOrder = 3;
     points.frustumCulled = false;
     this.uniformsToTick.push(uniforms);
+    this.disposables.push(geo, mat);
     this.scene.add(points);
   }
 
@@ -266,6 +272,7 @@ export class AuyanScene {
     mesh.renderOrder = 4;
     mesh.frustumCulled = false;
     this.uniformsToTick.push(uniforms);
+    this.disposables.push(geo, mat);
     this.scene.add(mesh);
   }
 
@@ -293,6 +300,7 @@ export class AuyanScene {
     points.renderOrder = 5;
     points.frustumCulled = false;
     this.uniformsToTick.push(uniforms);
+    this.disposables.push(geo, mat);
     this.scene.add(points);
   }
 
@@ -317,6 +325,7 @@ export class AuyanScene {
     points.renderOrder = 6;
     points.frustumCulled = false;
     this.uniformsToTick.push(uniforms);
+    this.disposables.push(geo, mat);
     this.scene.add(points);
   }
 
@@ -340,6 +349,7 @@ export class AuyanScene {
     mist.renderOrder = 7;
     mist.frustumCulled = false;
     this.uniformsToTick.push(uniforms);
+    this.disposables.push(geo, mat);
     this.scene.add(mist);
   }
 
@@ -481,16 +491,9 @@ export class AuyanScene {
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
     this.canvas.removeEventListener('wheel', this.handleWheel);
 
-    this.scene.traverse((obj) => {
-      if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
-        obj.geometry.dispose();
-        if (Array.isArray(obj.material)) {
-          for (const m of obj.material) m.dispose();
-        } else {
-          obj.material.dispose();
-        }
-      }
-    });
+    for (const resource of this.disposables) {
+      resource.dispose();
+    }
     this.renderer.dispose();
   }
 }

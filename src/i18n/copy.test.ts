@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+
 import { COPY, resolvePreferredLang } from './copy';
 
 describe('i18n copy & locale resolution', () => {

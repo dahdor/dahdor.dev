@@ -1,27 +1,31 @@
 # dahdor.dev
 
-Personal portfolio for Diego Hernández (`dahdor`) — a single-viewport, single-pass WebGL2 topographic monument of Auyán-tepuy and Salto Ángel at Venezuelan dawn.
+Personal portfolio for Diego Hernández (`dahdor`) — a zero-framework, single-viewport, single-pass WebGL2 topographic monument of Auyán-tepuy and Salto Ángel at Venezuelan dawn.
 
 ## Stack
 
-- **Runtime & tests:** Bun (`bun test`)
-- **Bundler & language:** Vite 6 + strict TypeScript
-- **3D rendering:** Three.js + custom WebGL2 shaders (8 single-pass draw calls, no depth prepass, no multi-octave fragment FBM)
-- **Lint & format:** Biome
+- **Toolchain:** Bun 1.5 (runtime, HTML bundler, type checker, type-aware linter, formatter, test runner — zero Vite, ESLint, Prettier, Biome, or `tsc` dependencies)
+- **Rendering:** Vanilla TypeScript + Three.js + custom WebGL2 shaders (8 single-pass draw calls, no depth prepass, no multi-octave fragment FBM)
 
 ## Commands
 
 ```bash
 bun install
-bun run dev       # Local dev server at http://127.0.0.1:4173
-bun run check     # Lint + typecheck + test + production build
-bun run format    # Auto-format and fix lint issues via Biome
+bun run dev       # Local HMR dev server at http://127.0.0.1:4173
+bun run verify    # Format check + type-aware lint + type check + tests + production build
+bun fmt           # Format code in place
+bun lint --fix    # Auto-fix lint issues
+bun check         # Native TypeScript type check
+bun test          # Unit and invariant tests
+bun run build     # Production build to dist/
+bun run preview   # Serve dist/ at http://127.0.0.1:4173
 ```
 
 ## Project Layout
 
 ```text
 public/              Static icons, brand lockup, OG card, and cv.pdf
+scripts/             Bun 1.5 dev, build, and preview entrypoints
 src/
   i18n/              EN/ES copy dictionary and browser locale detection
   scene/

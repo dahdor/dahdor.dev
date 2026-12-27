@@ -19,9 +19,9 @@
     <meta property="og:image" content="https://dahdor.dev/og-card.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://dahdor.dev/og-card.png" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="./public/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./public/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./public/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -30,7 +30,10 @@
     />
   </head>
   <body>
-    <canvas id="scene-canvas" aria-label="Interactive 3D view of Auyán-tepuy and Salto Ángel at dawn"></canvas>
+    <canvas
+      id="scene-canvas"
+      aria-label="Interactive 3D view of Auyán-tepuy and Salto Ángel at dawn"
+    ></canvas>
 
     <!-- Subtle edge vignette for legibility over bright dawn horizon -->
     <div class="vignette" aria-hidden="true"></div>
@@ -45,7 +48,7 @@
         title="dahdor"
       >
         <img
-          src="/brand/lockup-dark.svg"
+          src="./public/brand/lockup-dark.svg"
           alt="ddr | dahdor"
           class="brand-lockup"
           width="148"
@@ -61,7 +64,8 @@
           target="_blank"
           rel="noopener noreferrer"
           data-i18n="cv"
-        >CV</a>
+          >CV</a
+        >
 
         <a
           id="nav-github"
@@ -69,7 +73,8 @@
           href="https://github.com/dahdor"
           target="_blank"
           rel="noopener noreferrer"
-        >GitHub</a>
+          >GitHub</a
+        >
 
         <button
           id="nav-email"
@@ -84,12 +89,7 @@
 
         <span class="nav-sep" aria-hidden="true"></span>
 
-        <button
-          id="lang-toggle"
-          class="lang-btn"
-          type="button"
-          aria-label="Switch language"
-        >
+        <button id="lang-toggle" class="lang-btn" type="button" aria-label="Switch language">
           <svg
             class="globe-icon"
             viewBox="0 0 24 24"
@@ -104,7 +104,9 @@
           >
             <circle cx="12" cy="12" r="9.5" />
             <path d="M2.8 12h18.4" />
-            <path d="M12 2.5a14 14 0 0 1 3.6 9.5 14 14 0 0 1-3.6 9.5 14 14 0 0 1-3.6-9.5A14 14 0 0 1 12 2.5z" />
+            <path
+              d="M12 2.5a14 14 0 0 1 3.6 9.5 14 14 0 0 1-3.6 9.5 14 14 0 0 1-3.6-9.5A14 14 0 0 1 12 2.5z"
+            />
           </svg>
           <span id="lang-code" class="lang-code">EN</span>
         </button>
@@ -130,6 +132,6 @@
       <p data-i18n="fallback">WebGL2 is required for the live Auyán-tepuy view.</p>
     </div>
 
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="./src/main.ts"></script>
   </body>
 </html>
