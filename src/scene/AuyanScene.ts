@@ -286,7 +286,7 @@ export class AuyanScene {
 
   private buildHorizonBasinMesh(): void {
     const isMobile = window.innerWidth < 768;
-    const geo = buildHorizonBasin(isMobile ? 64 : 88, isMobile ? 192 : 256);
+    const geo = buildHorizonBasin(isMobile ? 76 : 120, isMobile ? 224 : 320);
     const uniforms = {
       uSunDir: { value: this.sunDir },
       uTime: { value: 0 },
@@ -576,7 +576,7 @@ export class AuyanScene {
     this.updateCamera(elapsed);
     this.updateDatumUniforms(elapsed);
 
-    // Single-pass WebGL2 render — zero depth prepass, 5 draw calls total
+    // Single-pass WebGL2 render — zero depth prepass, 8 draw calls total
     this.renderer.render(this.scene, this.camera);
   };
 

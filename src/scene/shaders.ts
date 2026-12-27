@@ -16,6 +16,18 @@ float hash21(vec2 p) {
   return fract((p3.x + p3.y) * p3.z);
 }
 
+// Lightweight 1-octave smooth value noise (shared by drifting sky clouds & silky waterfall filaments)
+float vnoise1(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
 vec3 acesFilm(vec3 x) {
   vec3 a = x * (2.51 * x + 0.03);
   vec3 b = x * (2.43 * x + 0.59) + 0.14;
@@ -134,35 +146,110 @@ void main() {
   sky += vec3(1.15, 0.56, 0.22) * mie * smoothstep(-0.05, 0.06, elev);
   sky += vec3(1.55, 1.02, 0.56) * softDisc * smoothstep(-0.02, 0.04, elev);
 
-  // Pinpoint zenith stars (crisp, gallery-grade, zero FBM overhead)
-  float starMask = smoothstep(0.14, 0.40, elev) * (1.0 - azWarm * horizBand * 0.85);
-  float s1 = evalStarField(dir, 52.0, 0.988, uTime);
-  float s2 = evalStarField(dir, 88.0, 0.993, uTime * 0.7 + 4.1) * 0.65;
-  vec3 starCol = mix(vec3(0.62, 0.76, 0.98), vec3(1.02, 0.86, 0.68), hash21(floor(dir.xz * 70.0)));
-  sky += starCol * (s1 + s2) * starMask * 0.92;
+  // Subtle diagonal pre-dawn twilight band & crisp multi-tier stars on the dark northwest side
+  float bandAxis = abs(dir.x * 0.52 - dir.z * 0.46 + (elev - 0.26) * 0.72);
+  float twilightBand = exp(clamp(-bandAxis * bandAxis * 12.0, -20.0, 0.0))
+    * smoothstep(0.04, 0.22, elev) * (1.0 - azWarm * 0.85);
+  float bandTex = 0.65 + 0.35 * vnoise1(dir.xz * 3.8 + vec2(1.4, -2.1));
+  sky += vec3(0.022, 0.028, 0.052) * twilightBand * bandTex;
 
-  // Subtle architectural horizon datum rings & azimuth meridian ticks etched delicately in the sky
-  float elevDeg = elev / 0.16;
-  float elevRingDist = abs(fract(elevDeg + 0.5) - 0.5) / max(fwidth(elevDeg), 0.0001);
-  float elevRing = (1.0 - smoothstep(0.0, 1.30, elevRingDist))
-    * smoothstep(0.02, 0.06, elev)
-    * (1.0 - smoothstep(0.36, 0.54, elev));
+  // Living 2-layer drifting Gran Sabana trade-wind dawn cloud deck (analytic curved-dome projection!)
+  vec2 windDir = vec2(0.84, 0.54);
+  vec2 windPerp = vec2(-0.54, 0.84);
+  float aboveH = smoothstep(-0.005, 0.028, elev);
 
-  float zeroDist = abs(elev) / max(fwidth(elev), 0.0001);
-  float zeroRing = 1.0 - smoothstep(0.0, 1.45, zeroDist);
+  // Layer A: High windswept cirrus & altocumulus wisps broken into natural trade-wind filaments across 360 deg
+  vec2 highUV = dir.xz / (max(elev, 0.0) + 0.165);
+  float hAlong = dot(highUV, windDir) - uTime * 0.042;
+  float hAcross = dot(highUV, windPerp);
+  float hWarp = vnoise1(vec2(hAlong * 0.24, hAcross * 0.44) + vec2(3.1, 1.7));
+  float hRaw1 = vnoise1(vec2(hAlong * 0.38 + hWarp * 1.25, hAcross * 0.92 - hWarp * 0.72));
+  float hRaw2 = vnoise1(vec2(hAlong * 1.12 - hRaw1 * 1.35, hAcross * 2.35 + hWarp * 0.90 + uTime * 0.010));
+  float hRaw3 = vnoise1(vec2(hAlong * 2.25 + hRaw2 * 0.85, hAcross * 4.40 - uTime * 0.014));
+  float cirrusShape = hRaw1 * 0.48 + hRaw2 * 0.34 + hRaw3 * 0.18;
+  float cirrusDensity = smoothstep(0.46, 0.82, cirrusShape)
+    * smoothstep(0.016, 0.105, elev)
+    * (1.0 - smoothstep(0.44, 0.78, elev));
 
-  float azCoord = atan(dir.z, dir.x) * (6.0 / 3.14159265);
-  float azDist = abs(fract(azCoord + 0.5) - 0.5) / max(fwidth(azCoord), 0.0001);
-  float azTicks = (1.0 - smoothstep(0.0, 1.25, azDist))
-    * smoothstep(0.002, 0.018, elev)
-    * (1.0 - smoothstep(0.045, 0.12, elev));
+  // Sun-underside lighting on cirrus: molten apricot-gold near sunrise, dusty rose-violet on twilight side
+  float cirrusLit = clamp(azWarm * 0.70 + pow(sunCos, 3.8) * 0.62 + (1.0 - smoothstep(0.04, 0.28, elev)) * 0.18, 0.0, 1.0);
+  vec3 cirrusDark = vec3(0.072, 0.056, 0.098);
+  vec3 cirrusRose = vec3(0.460, 0.195, 0.215);
+  vec3 cirrusGold = vec3(1.480, 0.790, 0.370);
+  vec3 cirrusCol = mix(cirrusDark, cirrusRose, smoothstep(0.06, 0.56, cirrusLit));
+  cirrusCol = mix(cirrusCol, cirrusGold, smoothstep(0.46, 1.0, cirrusLit));
 
-  vec3 datumCol = mix(vec3(0.24, 0.30, 0.44), vec3(0.95, 0.58, 0.28), azWarm * 0.72);
-  sky += datumCol * (elevRing * 0.055 + zeroRing * 0.10 + azTicks * 0.065);
+  // Layer B: Low backlit Gran Sabana horizon cloud strata hovering above distant mesas
+  vec2 lowUV = dir.xz / (max(elev, 0.0) + 0.095);
+  float lAlong = dot(lowUV, windDir) - uTime * 0.020;
+  float lAcross = dot(lowUV, windPerp);
+  float lWarp = vnoise1(vec2(lAlong * 0.18, lAcross * 0.38) + vec2(8.4, 5.2));
+  float lRaw1 = vnoise1(vec2(lAlong * 0.30 + lWarp * 0.95, lAcross * 0.82));
+  float lRaw2 = vnoise1(vec2(lAlong * 0.88 - lWarp * 0.65, lAcross * 1.95));
+  float lRaw = lRaw1 * 0.68 + lRaw2 * 0.32;
+  float bankCore = smoothstep(0.47, 0.79, lRaw)
+    * smoothstep(0.010, 0.054, elev)
+    * (1.0 - smoothstep(0.145, 0.285, elev));
+  float bankRim = smoothstep(0.42, 0.62, lRaw) * (1.0 - smoothstep(0.58, 0.78, lRaw))
+    * (1.0 - smoothstep(0.03, 0.19, elev)) * aboveH;
+
+  vec3 bankBelly = mix(vec3(0.036, 0.034, 0.062), vec3(0.360, 0.160, 0.142), azWarm * 0.82);
+  vec3 bankSilver = mix(vec3(0.380, 0.175, 0.195), vec3(1.560, 0.880, 0.400), clamp(azWarm * 0.84 + pow(sunCos, 4.5) * 0.62, 0.0, 1.0));
+
+  // Pinpoint dawn stars on twilight side — naturally occluded wherever drifting clouds pass in front!
+  float cloudOcc = clamp(cirrusDensity * 0.82 + bankCore * 0.92, 0.0, 1.0);
+  float starMask = smoothstep(0.055, 0.24, elev) * (1.0 - azWarm * 0.86) * (1.0 - cloudOcc);
+  float s0 = evalStarField(dir, 26.0, 0.990, uTime * 0.6 + 1.3) * 1.15;
+  float s1 = evalStarField(dir, 52.0, 0.985, uTime);
+  float s2 = evalStarField(dir, 88.0, 0.991, uTime * 0.7 + 4.1) * 0.72;
+  vec3 starCol = mix(vec3(0.66, 0.80, 1.05), vec3(1.12, 0.92, 0.72), hash21(floor(dir.xz * 70.0)));
+  sky += starCol * (s0 + s1 + s2) * starMask * 0.95;
+
+  // Composite living cloud layers smoothly into the dawn vault
+  sky = mix(sky, cirrusCol, cirrusDensity * 0.52 * aboveH);
+  sky = mix(sky, bankBelly, bankCore * 0.48);
+  sky += bankSilver * (bankRim * (0.22 + 0.54 * azWarm) + cirrusDensity * pow(sunCos, 6.5) * 0.32);
+
+  // Soft misty crepuscular dawn sunbeams fanning organically upward from behind the eastern tepuys
+  vec3 sunRight = normalize(cross(vec3(0.0, 1.0, 0.0), L) + vec3(0.0001, 0.0, 0.0));
+  vec3 sunUp = cross(L, sunRight);
+  float rayAng = atan(dot(dir, sunUp), dot(dir, sunRight));
+  float shaft1 = 0.5 + 0.5 * sin(rayAng * 6.5 + uTime * 0.065);
+  float shaft2 = 0.5 + 0.5 * sin(rayAng * 12.0 - uTime * 0.045 + 1.3);
+  float shafts = pow(clamp(shaft1 * 0.62 + shaft2 * 0.38, 0.0, 1.0), 1.65)
+    * pow(sunCos, 2.2)
+    * (1.0 - cirrusDensity * 0.45)
+    * smoothstep(0.0, 0.065, elev)
+    * (1.0 - smoothstep(0.22, 0.48, elev));
+  sky += vec3(1.12, 0.58, 0.24) * shafts * 0.16;
+
+  // Seamless 360-degree distant Gran Sabana cordillera & flat-topped Pakaraima tepuy silhouettes on the far horizon!
+  // Sampled on unit circle dXZ so there is ZERO atan seam anywhere around 360 degrees.
+  float ridgeFarN = vnoise1(dXZ * 4.8 + vec2(2.3, -1.7)) * 0.60 + vnoise1(dXZ * 11.8 - vec2(4.1, 3.2)) * 0.40;
+  float hCordillera = 0.005 + ridgeFarN * 0.038;
+  float cordMask = 1.0 - smoothstep(hCordillera - 0.0045, hCordillera + 0.0045, elev);
+
+  float mesaRaw = vnoise1(dXZ * 3.4 + vec2(7.8, 2.4)) * 0.66 + vnoise1(dXZ * 8.6 + vec2(-3.5, 5.1)) * 0.34;
+  // Flat-topped mesa quantization so distant horizon reads unmistakably as Venezuela's tepuy country!
+  float mesaStep = smoothstep(0.51, 0.59, mesaRaw);
+  float hDistantTepuy = 0.003 + mesaStep * (0.032 + 0.020 * vnoise1(dXZ * 5.6 + vec2(1.1, 6.2)));
+  float mesaMask = 1.0 - smoothstep(hDistantTepuy - 0.003, hDistantTepuy + 0.003, elev);
+  float mesaRim = smoothstep(hDistantTepuy - 0.0055, hDistantTepuy - 0.0006, elev) * mesaMask * mesaStep;
+
+  vec3 exactHorizon = evalSkyHorizon(dir, L);
+  vec3 cordCol = mix(exactHorizon * 0.56, vec3(0.042, 0.036, 0.056), 0.40 - azWarm * 0.18);
+  vec3 mesaCol = mix(exactHorizon * 0.42, vec3(0.028, 0.026, 0.042), 0.52 - azWarm * 0.20);
+  vec3 mesaRimGold = mix(vec3(0.32, 0.16, 0.18), vec3(1.42, 0.74, 0.30), azWarm);
+
+  float aboveGround = smoothstep(-0.025, 0.004, elev);
+  // Subtle low-elevation atmospheric veil melting the base of the distant ranges smoothly into the Gran Sabana haze
+  float baseMist = 1.0 - smoothstep(0.0, 0.022, elev);
+  sky = mix(sky, mix(cordCol, exactHorizon * 0.78, baseMist * 0.55), cordMask * aboveGround * 0.56);
+  sky = mix(sky, mix(mesaCol, exactHorizon * 0.72, baseMist * 0.45), mesaMask * aboveGround * 0.68);
+  sky += mesaRimGold * mesaRim * aboveGround * (0.14 + 0.46 * azWarm);
 
   // Seamless lower hemisphere transition matching evalSkyHorizon identically
-  vec3 exactHorizon = evalSkyHorizon(dir, L);
-  sky = mix(sky, mix(exactHorizon, inkZenith, smoothstep(0.0, -0.24, elev)), smoothstep(0.005, -0.05, elev));
+  sky = mix(sky, mix(exactHorizon, inkZenith, smoothstep(0.0, -0.24, elev)), smoothstep(0.004, -0.045, elev));
 
   vec3 srgb = linearToSrgb(acesFilm(sky));
   srgb += ignDither(gl_FragCoord.xy);
@@ -257,8 +344,11 @@ void main() {
   float majorLine = 1.0 - smoothstep(0.0, 1.65, majorDist);
 
   float minorFade = 1.0 - smoothstep(46.0, 96.0, camDist);
+  float radialFromMonument = length(vWorldPos.xz - vec2(-2.0, -11.0));
+  // Smoothly quiet ultra-fine cliff minor lines at the outer flat valley collar (r -> 50) to match BASIN_FRAG seamlessly
+  float collarFade = 1.0 - smoothstep(41.0, 49.5, radialFromMonument) * (1.0 - cliffMask);
   float baseQuiet = smoothstep(0.15, 1.6, vWorldPos.y);
-  float minorAmt = minorLine * minorFade * (0.26 + 0.34 * cliffMask + 0.14 * corniceMask) * baseQuiet;
+  float minorAmt = minorLine * minorFade * collarFade * (0.26 + 0.34 * cliffMask + 0.14 * corniceMask) * baseQuiet;
   float majorAmt = majorLine * (0.64 + 0.44 * cliffMask + 0.24 * corniceMask) * smoothstep(0.08, 0.9, vWorldPos.y);
 
   vec3 coolSteelMinor = vec3(0.115, 0.162, 0.258);
@@ -399,8 +489,8 @@ void main() {
   float w3 = sin(dot(vWorldPos.xz, vec2(0.048, -0.038)) - uTime * 0.28 + w1 * 1.15);
   float mistCurrent = smoothstep(-0.20, 0.90, w1 * 0.45 + w2 * 0.35 + w3 * 0.20);
 
-  float minorDistFade = 1.0 - smoothstep(72.0, 148.0, camDist);
-  float contourVis = smoothstep(0.18, 1.3, vWorldPos.y) * (1.0 - smoothstep(155.0, 190.0, r));
+  float minorDistFade = 1.0 - smoothstep(105.0, 196.0, camDist);
+  float contourVis = smoothstep(0.18, 1.3, vWorldPos.y) * (1.0 - smoothstep(162.0, 198.0, r));
   float cliffBoost = smoothstep(0.18, 0.62, slope) * (0.45 + 0.55 * tepuyMask);
 
   vec3 coolMinor = vec3(0.105, 0.152, 0.245);
@@ -442,9 +532,9 @@ void main() {
   color = mix(color, skyHorizonCol * 0.34, clamp(troughMist * 0.42, 0.0, 0.45));
 
   // 6. Seamless atmospheric perspective blending distant ridges & horizon edge into exact SKY_FRAG dawn glow
-  float horizonFade = smoothstep(108.0, 194.0, r);
+  float horizonFade = smoothstep(118.0, 202.0, r);
   float distFog = 1.0 - exp(clamp(-max(camDist - 62.0, 0.0) * 0.0068, -20.0, 0.0));
-  float totalFog = clamp(max(pow(horizonFade, 1.45), distFog * mix(0.55, 0.38, tepuyMask)), 0.0, 1.0);
+  float totalFog = clamp(max(pow(horizonFade, 1.45), distFog * mix(0.55, 0.36, tepuyMask)), 0.0, 1.0);
   color = mix(color, skyHorizonCol, totalFog);
 
   vec3 srgb = linearToSrgb(acesFilm(color));
@@ -553,18 +643,6 @@ varying vec3 vWorldPos;
 varying float vLayer;
 
 ${GLSL_COMMON}
-
-// Lightweight 1-octave smooth value noise (zero heavy FBM!) for silky water filaments
-float vnoise1(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  float a = hash21(i);
-  float b = hash21(i + vec2(1.0, 0.0));
-  float c = hash21(i + vec2(0.0, 1.0));
-  float d = hash21(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
 
 void main() {
   float s = vUv.y; // -1..0 on summit plateau, 0 at physical rock lip, 0..+1 free-fall down to plunge pool

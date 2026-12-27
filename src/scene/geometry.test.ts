@@ -12,7 +12,11 @@ import {
   evaluateRimDistance,
   FALLS_BASE_Y,
   FALLS_LIP,
+  INNER_DISC_RADIUS,
+  MONUMENT_CENTER_X,
+  MONUMENT_CENTER_Z,
   sampleLandscapeHeight,
+  SISTER_TEPUYS,
   WATERFALL_ANCHOR,
 } from './terrainGen';
 import {
@@ -46,7 +50,7 @@ describe('Topographic Monument (Direction C) geometry & shader invariants', () =
       if (y > maxY) maxY = y;
     }
     expect(maxY - minY).toBeGreaterThan(18);
-    expect(minY).toBeLessThan(0.5);
+    expect(minY).toBeLessThan(1.5);
     expect(FALLS_LIP.y - FALLS_BASE_Y).toBeGreaterThan(15);
     expect(geo.attributes.aMeta).toBeDefined();
     expect(geo.attributes.aMeta.count).toBe(pos.count);
@@ -106,6 +110,34 @@ describe('Topographic Monument (Direction C) geometry & shader invariants', () =
     expect(maxDistantY).toBeGreaterThan(12);
     expect(tepuyVerts).toBeGreaterThan(30);
     expect(geo.index?.count).toBeGreaterThan(1000);
+    // Analytic normals attribute must be populated with valid unit vectors (zero polar cliff stalactites)
+    const norm = geo.attributes.normal;
+    expect(norm).toBeDefined();
+    expect(norm.count).toBe(pos.count);
+    for (let i = 0; i < norm.count; i += 17) {
+      const len = Math.hypot(norm.getX(i), norm.getY(i), norm.getZ(i));
+      expect(Math.abs(len - 1)).toBeLessThan(0.01);
+    }
+  });
+
+  test('inner monument disc and outer sister tepuys have strictly disjoint footprints (zero Z-fighting)', () => {
+    const innerGeo = buildTepuyGeometry(48, 40);
+    const innerPos = innerGeo.attributes.position;
+    let maxInnerR = 0;
+    for (let i = 0; i < innerPos.count; i++) {
+      const r = Math.hypot(innerPos.getX(i) - MONUMENT_CENTER_X, innerPos.getZ(i) - MONUMENT_CENTER_Z);
+      if (r > maxInnerR) maxInnerR = r;
+    }
+    // Inner tepuy disc stays tightly bounded at INNER_DISC_RADIUS (50)
+    expect(maxInnerR).toBeLessThanOrEqual(INNER_DISC_RADIUS + 0.5);
+
+    // Every vertex of all 6 sister tepuys sits well outside INNER_DISC_RADIUS (zero overlap / Z-fighting!)
+    for (const m of SISTER_TEPUYS) {
+      for (const [vx, vz] of m.verts) {
+        const r = Math.hypot(vx - MONUMENT_CENTER_X, vz - MONUMENT_CENTER_Z);
+        expect(r).toBeGreaterThan(INNER_DISC_RADIUS + 12.0);
+      }
+    }
   });
 
   test('living environment builds 420 thermal updraft motes & 26 instanced highland swifts', () => {

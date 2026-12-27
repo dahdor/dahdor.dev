@@ -105,9 +105,10 @@ function polygonSDF2D(
   return inside ? -dist : dist;
 }
 
-// Center of the tepuy massif for radial basin concentric contours
+// Center of the tepuy massif & exact circular boundary radius between inner monument & outer Gran Sabana basin
 export const MONUMENT_CENTER_X = -2.0;
 export const MONUMENT_CENTER_Z = -11.0;
+export const INNER_DISC_RADIUS = 50.0;
 
 /**
  * Asymmetric 9-vertex angular geological planform inspired by real Auyan-tepuy's
@@ -153,7 +154,7 @@ interface SisterTepuyDef {
   seed: number;
 }
 
-const SISTER_TEPUYS: ReadonlyArray<SisterTepuyDef> = [
+export const SISTER_TEPUYS: ReadonlyArray<SisterTepuyDef> = [
   // 1. Dramatic eastern sunrise sentinel mesa (like Ptari-tepuy / Kukenán catching morning gold)
   {
     verts: [
@@ -162,18 +163,18 @@ const SISTER_TEPUYS: ReadonlyArray<SisterTepuyDef> = [
     height: 19.5,
     seed: 1.7,
   },
-  // 2. Jagged northwest distant massif behind Auyan-tepuy (replaces smooth trapezoid box)
+  // 2. Jagged northwest distant massif behind Auyan-tepuy (cleanly outside r = 50 inner disc)
   {
     verts: [
-      [-64, -84], [-34, -98], [-12, -88], [-22, -68], [-48, -64], [-72, -72],
+      [-68, -92], [-36, -104], [-14, -94], [-22, -74], [-50, -72], [-76, -80],
     ],
     height: 20.5,
     seed: 4.3,
   },
-  // 3. Northeast terraced escarpment spur framing the back-right sunrise
+  // 3. Northeast terraced escarpment spur framing the back-right sunrise (cleanly outside r = 50)
   {
     verts: [
-      [22, -96], [56, -104], [74, -86], [60, -68], [32, -72], [16, -82],
+      [24, -102], [58, -110], [78, -90], [64, -74], [34, -76], [18, -86],
     ],
     height: 18.0,
     seed: 7.9,
@@ -204,7 +205,11 @@ const SISTER_TEPUYS: ReadonlyArray<SisterTepuyDef> = [
   },
 ];
 
-export function sampleGranSabanaField(x: number, z: number): {
+export function sampleGranSabanaField(
+  x: number,
+  z: number,
+  includeSisterTepuys = true,
+): {
   y: number;
   tepuyMask: number;
   ridge: number;
@@ -213,9 +218,9 @@ export function sampleGranSabanaField(x: number, z: number): {
   const dz = z - MONUMENT_CENTER_Z;
   const r = Math.hypot(dx, dz);
 
-  // Fade gently to 0 inside Auyan-tepuy's core footprint (r < 32) and toward far horizon edge (r > 175)
+  // Fade gently to 0 inside Auyan-tepuy's core footprint (r < 32) and toward far horizon edge (r > 180)
   const innerMask = smoothstep(26.0, 44.0, r);
-  const farMask = 1.0 - smoothstep(158.0, 194.0, r);
+  const farMask = 1.0 - smoothstep(166.0, 202.0, r);
 
   // Multi-scale rolling Gran Sabana savanna hills, canyon ridges, and eroded sandstone benches
   const macroHills = fbm2(x * 0.022 + 3.4, z * 0.022 - 2.1, 4);
@@ -241,25 +246,27 @@ export function sampleGranSabanaField(x: number, z: number): {
   const spurRidges = Math.pow(ridged2(x * 0.036 + 9.2, z * 0.036 - 4.4, 3), 1.65) * 5.2 * foothillBand * (1.0 - riverCarve);
   valleyY += spurRidges;
 
-  // Evaluate crisp, jagged, asymmetric sister tepuys with real craggy cliffs & talus slopes!
+  // Evaluate crisp, jagged, asymmetric sister tepuys with smooth cliff transitions & talus slopes (outer basin only!)
   let maxMesaY = 0;
   let maxMask = 0;
-  for (const m of SISTER_TEPUYS) {
-    const rawD = polygonSDF2D(x, z, m.verts);
-    if (rawD > 26.0) continue;
-    const crag =
-      (fbm2(x * 0.075 + m.seed, z * 0.075 - m.seed * 0.7, 3) - 0.48) * 4.8 +
-      (ridged2(x * 0.17 - m.seed, z * 0.17 + m.seed, 3) - 0.45) * 1.8;
-    const d = rawD + clamp(crag, -3.2, 3.2);
+  if (includeSisterTepuys) {
+    for (const m of SISTER_TEPUYS) {
+      const rawD = polygonSDF2D(x, z, m.verts);
+      if (rawD > 26.0) continue;
+      const crag =
+        (fbm2(x * 0.075 + m.seed, z * 0.075 - m.seed * 0.7, 3) - 0.48) * 4.4 +
+        (ridged2(x * 0.16 - m.seed, z * 0.16 + m.seed, 3) - 0.45) * 1.5;
+      const d = rawD + clamp(crag, -2.8, 2.8);
 
-    const cliffDrop = smoothstep(-0.6, 3.2, d);
-    const summitRel = (fbm2(x * 0.06 + m.seed, z * 0.06, 3) - 0.45) * 2.2 * smoothstep(0.0, 2.5, -d);
-    const talus = 6.2 * Math.exp(-Math.max(0, d - 2.0) * 0.105);
-    const h = ((m.height + summitRel) * (1.0 - cliffDrop) + talus * cliffDrop) * farMask;
+      const cliffDrop = smoothstep(-0.8, 4.0, d);
+      const summitRel = (fbm2(x * 0.06 + m.seed, z * 0.06, 3) - 0.45) * 2.0 * smoothstep(0.0, 2.5, -d);
+      const talus = 6.2 * Math.exp(-Math.max(0, d - 2.4) * 0.105);
+      const h = ((m.height + summitRel) * (1.0 - cliffDrop) + talus * cliffDrop) * farMask;
 
-    if (h > maxMesaY) {
-      maxMesaY = h;
-      maxMask = Math.max(maxMask, 1.0 - smoothstep(1.5, 11.0, d));
+      if (h > maxMesaY) {
+        maxMesaY = h;
+        maxMask = Math.max(maxMask, 1.0 - smoothstep(1.8, 12.0, d));
+      }
     }
   }
 
@@ -302,10 +309,10 @@ export function sampleLandscapeHeight(x: number, z: number): {
   const talusY = 0.4 + 7.2 * talusDecay + talusRelief;
 
   const radialFromCenter = Math.hypot(x - MONUMENT_CENTER_X, z - MONUMENT_CENTER_Z);
-  const talusFade = 1.0 - smoothstep(34.0, 50.0, radialFromCenter);
-  const sabana = sampleGranSabanaField(x, z);
+  const talusFade = 1.0 - smoothstep(32.0, 46.0, radialFromCenter);
+  const sabana = sampleGranSabanaField(x, z, false);
 
-  // Seamless union of Auyan-tepuy talus skirt with the continuous 360-degree Gran Sabana field (zero ring seam!)
+  // Seamless union of Auyan-tepuy talus skirt with the continuous Gran Sabana valley floor (zero sister-tepuy overlap!)
   const lowerY = Math.max(talusY * talusFade, sabana.y);
 
   const y = plateauY * (1.0 - cliffDrop) + lowerY * cliffDrop;
@@ -580,13 +587,12 @@ export function buildConnectedWaterfallRibbon(segsStream = 28, segsFall = 52): T
 }
 
 /**
- * Builds the sleek 3D sculpted Auyan-tepuy obsidian monolith mesh with non-uniform vertex
- * concentration around the asymmetric cliff walls & Salto Angel brink.
+ * Builds the sleek 3D sculpted Auyan-tepuy obsidian monolith mesh mapped onto a smooth
+ * circular disc (exact boundary r = INNER_DISC_RADIUS = 50.0) with high vertex density
+ * over the asymmetric cliff walls & Salto Angel brink and ZERO overlap with outer sister tepuys!
  */
 export function buildTepuyGeometry(segX = 240, segZ = 200): THREE.BufferGeometry {
-  const width = 122;
-  const depth = 116;
-  const geo = new THREE.PlaneGeometry(width, depth, segX, segZ);
+  const geo = new THREE.PlaneGeometry(2, 2, segX, segZ);
   geo.rotateX(-Math.PI / 2);
 
   const pos = geo.attributes.position as THREE.BufferAttribute;
@@ -596,21 +602,20 @@ export function buildTepuyGeometry(segX = 240, segZ = 200): THREE.BufferGeometry
   const meta = new Float32Array(count * 3);
 
   for (let i = 0; i < count; i++) {
-    const u = pos.getX(i) / (width * 0.5);
-    const v = pos.getZ(i) / (depth * 0.5);
+    const u = pos.getX(i); // -1..1
+    const v = pos.getZ(i); // -1..1
 
-    const warpedU = Math.sign(u) * Math.pow(Math.abs(u), 1.24);
-    const warpedV = Math.sign(v) * Math.pow(Math.abs(v), 1.20);
+    // Elliptical squircle-to-disc mapping: crisp singularity-free quads in center, exact circle at r = INNER_DISC_RADIUS
+    const xUnit = u * Math.sqrt(Math.max(0, 1.0 - 0.5 * v * v));
+    const zUnit = v * Math.sqrt(Math.max(0, 1.0 - 0.5 * u * u));
+    const rUnit = Math.hypot(xUnit, zUnit);
+    const rScale = rUnit > 1e-6 ? Math.pow(rUnit, 1.14) / rUnit : 1.0;
 
-    const rawX = warpedU * (width * 0.5) + MONUMENT_CENTER_X;
-    const rawZ = warpedV * (depth * 0.5) + MONUMENT_CENTER_Z;
+    const rawX = xUnit * rScale * INNER_DISC_RADIUS + MONUMENT_CENTER_X;
+    const rawZ = zUnit * rScale * INNER_DISC_RADIUS + MONUMENT_CENTER_Z;
 
     const pt = sampleSculptedPoint(rawX, rawZ);
-
-    // Subtly tuck only the extreme square perimeter so the continuous Gran Sabana basin takes over seamlessly
-    const radial = Math.hypot(pt.x - MONUMENT_CENTER_X, pt.z - MONUMENT_CENTER_Z);
-    const skirtDrop = smoothstep(52.0, 59.0, radial) * 0.65;
-    const finalY = pt.y - skirtDrop;
+    const finalY = pt.y;
 
     pos.setXYZ(i, pt.x, finalY, pt.z);
 
@@ -921,24 +926,26 @@ export function buildSwiftsGeometry(count = 26): THREE.InstancedBufferGeometry {
 }
 
 /**
- * Builds a rich, continuous 360-degree Gran Sabana topographic world mesh (r=32 -> 196)
- * featuring rolling contoured savanna hills, canyon ridges, carved river valleys, and
- * 6 sculpted jagged asymmetric sister tepuys — zero flat radar bullseye, zero circular seam!
+ * Builds a rich, continuous 360-degree Gran Sabana topographic world mesh (r=49.5 -> 204)
+ * meeting the inner Auyan-tepuy circular disc cleanly with ZERO Z-fighting and exact analytic
+ * finite-difference vertex normals across all rolling valleys & 6 sculpted sister tepuys!
  */
-export function buildHorizonBasin(radialSegs = 88, angularSegs = 256): THREE.BufferGeometry {
-  const rMin = 32.0;
-  const rMax = 196.0;
+export function buildHorizonBasin(radialSegs = 120, angularSegs = 320): THREE.BufferGeometry {
+  const rMin = INNER_DISC_RADIUS - 0.5;
+  const rMax = 204.0;
 
   const vertCount = (radialSegs + 1) * (angularSegs + 1);
   const positions = new Float32Array(vertCount * 3);
+  const normals = new Float32Array(vertCount * 3);
   // aBasin: x = radialDist, y = tepuyMask (0 = rolling Gran Sabana terrain, 1 = sculpted sister tepuy)
   const basinAttr = new Float32Array(vertCount * 2);
   const indices: number[] = [];
 
+  const nEps = 0.55;
   let ptr = 0;
   for (let ir = 0; ir <= radialSegs; ir++) {
     const tr = ir / radialSegs;
-    const r = rMin + (rMax - rMin) * Math.pow(tr, 1.28);
+    const r = rMin + (rMax - rMin) * Math.pow(tr, 1.24);
 
     for (let ia = 0; ia <= angularSegs; ia++) {
       const ta = ia / angularSegs;
@@ -946,14 +953,28 @@ export function buildHorizonBasin(radialSegs = 88, angularSegs = 256): THREE.Buf
       const wx = MONUMENT_CENTER_X + Math.cos(angle) * r;
       const wz = MONUMENT_CENTER_Z + Math.sin(angle) * r;
 
-      const sabana = sampleGranSabanaField(wx, wz);
-      // Tuck inner overlap edge (r < 48) barely below the inner tepuy mesh so there's zero Z-fighting
-      const innerTuck = (1.0 - smoothstep(42.0, 52.0, r)) * -0.18;
+      const sabana = sampleGranSabanaField(wx, wz, true);
+      // Tiny 0.5-unit seam collar tucked barely below the inner disc perimeter so there is zero gap & zero Z-fighting
+      const innerTuck = (1.0 - smoothstep(INNER_DISC_RADIUS - 0.4, INNER_DISC_RADIUS + 0.35, r)) * -0.05;
       const wy = sabana.y + innerTuck;
 
       positions[ptr * 3 + 0] = wx;
       positions[ptr * 3 + 1] = wy;
       positions[ptr * 3 + 2] = wz;
+
+      // Exact analytic finite-difference normals prevent coarse polar triangle faceting on steep sister tepuy walls
+      const hL = sampleGranSabanaField(wx - nEps, wz, true).y;
+      const hR = sampleGranSabanaField(wx + nEps, wz, true).y;
+      const hB = sampleGranSabanaField(wx, wz - nEps, true).y;
+      const hF = sampleGranSabanaField(wx, wz + nEps, true).y;
+      const nx = hL - hR;
+      const ny = 2.0 * nEps;
+      const nz = hB - hF;
+      const nLen = Math.hypot(nx, ny, nz) || 1.0;
+
+      normals[ptr * 3 + 0] = nx / nLen;
+      normals[ptr * 3 + 1] = ny / nLen;
+      normals[ptr * 3 + 2] = nz / nLen;
 
       basinAttr[ptr * 2 + 0] = r;
       basinAttr[ptr * 2 + 1] = sabana.tepuyMask;
@@ -974,8 +995,8 @@ export function buildHorizonBasin(radialSegs = 88, angularSegs = 256): THREE.Buf
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   geo.setAttribute('aBasin', new THREE.BufferAttribute(basinAttr, 2));
   geo.setIndex(indices);
-  geo.computeVertexNormals();
   return geo;
 }
