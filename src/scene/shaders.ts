@@ -1,61 +1,19 @@
-// Photorealistic dawn shaders for the Salto Angel / Auyan-tepuy amphitheater.
-// Strict ANGLE D3D11 WebGL2 guards: single-return helpers, no isnan/isinf, clamped exp(),
-// shared ACES Filmic tonemapping + linear->sRGB + post-sRGB IGN dither.
+// Direction C ("Topographic Monument") — Single-pass WebGL2 shaders for dahdor.dev.
+// Architectural cartography & kinetic LiDAR sculpture of Auyan-tepuy & Salto Angel at golden dawn.
+//
+// Strict ANGLE D3D11 / WebGL2 guards:
+//  - Single-return GLSL helpers only
+//  - Zero isnan() / isinf()
+//  - Zero pow(negative, p)
+//  - Clamped exp() arguments
+//  - Zero multi-octave fragment FBM noise (pure analytic math + fwidth anti-aliasing)
+//  - Explicit ACES Filmic -> linearToSrgb -> post-sRGB IGN dither
 
 const GLSL_COMMON = /* glsl */ `
 float hash21(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
-}
-
-float vnoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  float a = hash21(i);
-  float b = hash21(i + vec2(1.0, 0.0));
-  float c = hash21(i + vec2(0.0, 1.0));
-  float d = hash21(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
-float fbm4(vec2 p) {
-  float v = 0.0;
-  float a = 0.5;
-  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-  v += a * vnoise(p); p = rot * p * 2.03; a *= 0.5;
-  v += a * vnoise(p); p = rot * p * 2.02; a *= 0.5;
-  v += a * vnoise(p); p = rot * p * 2.01; a *= 0.5;
-  v += a * vnoise(p);
-  return v;
-}
-
-float fbm5(vec2 p) {
-  float v = 0.0;
-  float a = 0.5;
-  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-  v += a * vnoise(p); p = rot * p * 2.03; a *= 0.5;
-  v += a * vnoise(p); p = rot * p * 2.02; a *= 0.5;
-  v += a * vnoise(p); p = rot * p * 2.01; a *= 0.5;
-  v += a * vnoise(p); p = rot * p * 2.04; a *= 0.5;
-  v += a * vnoise(p);
-  return v;
-}
-
-float ridged4(vec2 p) {
-  float v = 0.0;
-  float a = 0.55;
-  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-  float n0 = 1.0 - abs(vnoise(p) * 2.0 - 1.0);
-  v += a * n0 * n0; p = rot * p * 2.12; a *= 0.48;
-  float n1 = 1.0 - abs(vnoise(p) * 2.0 - 1.0);
-  v += a * n1 * n1; p = rot * p * 2.11; a *= 0.48;
-  float n2 = 1.0 - abs(vnoise(p) * 2.0 - 1.0);
-  v += a * n2 * n2; p = rot * p * 2.09; a *= 0.48;
-  float n3 = 1.0 - abs(vnoise(p) * 2.0 - 1.0);
-  v += a * n3 * n3;
-  return v;
 }
 
 vec3 acesFilm(vec3 x) {
@@ -75,20 +33,30 @@ float ignDither(vec2 fragCoord) {
   return (n - 0.5) / 255.0;
 }
 
-// Shared atmospheric dawn fog color matching sky horizon identically from every angle
-vec3 evalDawnFogColor(vec3 viewDir, vec3 sunDir) {
-  float sunCos = max(dot(normalize(viewDir), normalize(sunDir)), 0.0);
-  vec3 coolMist = vec3(0.115, 0.145, 0.215);
-  vec3 warmMist = vec3(0.95, 0.48, 0.22);
-  return mix(coolMist, warmMist, clamp(0.18 + 0.82 * pow(sunCos, 2.2), 0.0, 1.0));
+// Exact shared 360-degree sunrise horizon color at elev=0 so sky, basin edge, and distant tepuys blend seamlessly
+vec3 evalSkyHorizon(vec3 dir, vec3 sunDir) {
+  vec2 dXZ = normalize(dir.xz + vec2(0.0001));
+  vec2 sXZ = normalize(sunDir.xz + vec2(0.0001));
+  float azWarm = pow(max(dot(dXZ, sXZ), 0.0), 1.85);
+  vec3 twilight   = vec3(0.0175, 0.0235, 0.0420);
+  vec3 mutedRose  = vec3(0.2400, 0.0980, 0.1120);
+  vec3 burntAmber = vec3(0.9200, 0.3400, 0.1080);
+  vec3 dawnGold   = vec3(1.3200, 0.6200, 0.2100);
+  vec3 col = mix(twilight, mutedRose, 0.24 + 0.56 * azWarm);
+  col += burntAmber * (0.10 + 0.90 * azWarm) * 0.54;
+  col += dawnGold * pow(azWarm, 1.55) * 0.44;
+  return col;
 }
 `;
 
+// ============================================================================
+// 1. INTENTIONAL DEEP GRAPHIC DAWN SPACE (SKY DOME)
+// ============================================================================
 export const SKY_VERT = /* glsl */ `
 varying vec3 vWorldDir;
 void main() {
-  vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorldDir = normalize(position);
+  vec4 wp = modelMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
@@ -101,57 +69,94 @@ varying vec3 vWorldDir;
 
 ${GLSL_COMMON}
 
+float evalStarField(vec3 dir, float scale, float threshold, float time) {
+  // Cube-projected zenith coordinates prevent polar pinching directly overhead
+  vec2 uv = dir.xz / max(abs(dir.y) + 0.35, 0.35);
+  vec2 gv = uv * scale;
+  vec2 id = floor(gv);
+  vec2 f = fract(gv) - 0.5;
+  float h = hash21(id);
+  float present = step(threshold, h);
+  vec2 jitter = (vec2(hash21(id + 17.3), hash21(id + 43.1)) - 0.5) * 0.62;
+  float d = length(f - jitter);
+  float twinkle = 0.72 + 0.28 * sin(time * (0.85 + fract(h * 19.7) * 1.6) + h * 62.8318);
+  float core = smoothstep(0.11, 0.012, d);
+  return present * core * twinkle;
+}
+
 void main() {
   vec3 dir = normalize(vWorldDir);
   vec3 L = normalize(uSunDir);
-  float elev = clamp(dir.y, -0.35, 1.0);
+  float elev = clamp(dir.y, -0.45, 1.0);
 
-  // Tonada por Ella heroic dawn sky: crisp cobalt-indigo zenith -> soft lavender-rose -> golden sunrise rim
-  vec3 zenithCol = vec3(0.018, 0.044, 0.112);
-  vec3 midBlue   = vec3(0.072, 0.125, 0.235);
-  vec3 warmRose  = vec3(0.420, 0.245, 0.210);
-  vec3 goldGlow  = vec3(1.180, 0.580, 0.220);
+  // Deep ink-indigo zenith (#0A0D16 post-ACES) warming gently into muted-rose & burnt-amber sunrise horizon
+  vec3 inkZenith  = vec3(0.0085, 0.0110, 0.0195);
+  vec3 twilight   = vec3(0.0175, 0.0235, 0.0420);
+  vec3 mutedRose  = vec3(0.2400, 0.0980, 0.1120);
+  vec3 burntAmber = vec3(0.9200, 0.3400, 0.1080);
+  vec3 dawnGold   = vec3(1.3200, 0.6200, 0.2100);
 
-  vec3 sky = mix(midBlue, zenithCol, smoothstep(0.10, 0.62, elev));
-  float horiz = 1.0 - smoothstep(-0.04, 0.30, max(elev, -0.04));
-
+  vec2 dXZ = normalize(dir.xz + vec2(0.0001));
+  vec2 sXZ = normalize(L.xz + vec2(0.0001));
+  float azWarm = pow(max(dot(dXZ, sXZ), 0.0), 1.85);
   float sunCos = max(dot(dir, L), 0.0);
-  vec2 dirXZ = normalize(dir.xz + vec2(0.0001));
-  vec2 sunXZ = normalize(L.xz + vec2(0.0001));
-  float azWarm = pow(max(dot(dirXZ, sunXZ), 0.0), 2.0);
 
-  sky = mix(sky, warmRose, horiz * (0.45 + 0.45 * azWarm));
-  sky += goldGlow * pow(horiz, 1.45) * (0.18 + 0.82 * azWarm) * 0.78;
+  vec3 sky = mix(twilight, inkZenith, smoothstep(0.07, 0.52, elev));
 
-  // Solar scattering halo + dawn sun breaking near the eastern shoulder
-  float mie = pow(sunCos, 8.0) * 0.55 + pow(sunCos, 46.0) * 1.35;
-  float disc = smoothstep(0.9985, 0.9996, sunCos) * 2.8;
-  sky += vec3(1.25, 0.68, 0.28) * mie;
-  sky += vec3(1.75, 1.24, 0.72) * disc;
+  // Luminous burnt-amber & muted-rose sunrise horizon glow wrapping deliberately around 360 degrees
+  float horizBand = 1.0 - smoothstep(-0.01, 0.34, max(elev, -0.01));
+  float lowBand = 1.0 - smoothstep(-0.01, 0.13, max(elev, -0.01));
+  sky = mix(sky, mutedRose, horizBand * (0.24 + 0.56 * azWarm));
+  sky += burntAmber * pow(max(horizBand, 0.0), 1.80) * (0.10 + 0.90 * azWarm) * 0.54;
+  sky += dawnGold * pow(max(lowBand, 0.0), 2.0) * pow(azWarm, 1.55) * 0.44;
 
-  // High backlit dawn stratocumulus clouds drifting across the upper sky
-  float cMask = smoothstep(0.03, 0.18, elev) * (1.0 - smoothstep(0.45, 0.84, elev));
-  vec2 cUV = dir.xz / max(dir.y + 0.18, 0.18) * 0.85 + vec2(uTime * 0.006, -uTime * 0.0025);
-  float c1 = fbm5(cUV * 1.45);
-  float c2 = fbm4(cUV * 3.1 + vec2(c1 * 1.15, -c1 * 0.65));
-  float cloud = smoothstep(0.38, 0.76, c1 * 0.55 + c2 * 0.45) * cMask;
-  vec3 cShadow = vec3(0.095, 0.120, 0.185);
-  vec3 cSunlit = vec3(1.38, 0.76, 0.38);
-  vec3 cCol = mix(cShadow, cSunlit, clamp(0.22 + 0.78 * pow(sunCos, 1.7) * (0.45 + 0.55 * c2), 0.0, 1.0));
-  sky = mix(sky, cCol, cloud * 0.74);
+  // Restrained architectural solar scattering halo peeking low in the east
+  float mie = pow(sunCos, 8.0) * 0.24 + pow(sunCos, 38.0) * 0.52;
+  float softDisc = smoothstep(0.9975, 0.9996, sunCos) * 0.90;
+  sky += vec3(1.15, 0.56, 0.22) * mie * smoothstep(-0.05, 0.06, elev);
+  sky += vec3(1.55, 1.02, 0.56) * softDisc * smoothstep(-0.02, 0.04, elev);
 
-  // Seamless hazy valley horizon below elev=0 (matches evalDawnFogColor identically)
-  vec3 valleyHaze = evalDawnFogColor(vec3(dir.x, 0.0, dir.z), L);
-  sky = mix(sky, valleyHaze, smoothstep(0.02, -0.10, elev));
+  // Pinpoint zenith stars (crisp, gallery-grade, zero FBM overhead)
+  float starMask = smoothstep(0.14, 0.40, elev) * (1.0 - azWarm * horizBand * 0.85);
+  float s1 = evalStarField(dir, 52.0, 0.988, uTime);
+  float s2 = evalStarField(dir, 88.0, 0.993, uTime * 0.7 + 4.1) * 0.65;
+  vec3 starCol = mix(vec3(0.62, 0.76, 0.98), vec3(1.02, 0.86, 0.68), hash21(floor(dir.xz * 70.0)));
+  sky += starCol * (s1 + s2) * starMask * 0.92;
 
-  vec3 outCol = linearToSrgb(acesFilm(sky));
-  outCol += ignDither(gl_FragCoord.xy);
-  gl_FragColor = vec4(outCol, 1.0);
+  // Subtle architectural horizon datum rings & azimuth meridian ticks etched delicately in the sky
+  float elevDeg = elev / 0.16;
+  float elevRingDist = abs(fract(elevDeg + 0.5) - 0.5) / max(fwidth(elevDeg), 0.0001);
+  float elevRing = (1.0 - smoothstep(0.0, 1.30, elevRingDist))
+    * smoothstep(0.02, 0.06, elev)
+    * (1.0 - smoothstep(0.36, 0.54, elev));
+
+  float zeroDist = abs(elev) / max(fwidth(elev), 0.0001);
+  float zeroRing = 1.0 - smoothstep(0.0, 1.45, zeroDist);
+
+  float azCoord = atan(dir.z, dir.x) * (6.0 / 3.14159265);
+  float azDist = abs(fract(azCoord + 0.5) - 0.5) / max(fwidth(azCoord), 0.0001);
+  float azTicks = (1.0 - smoothstep(0.0, 1.25, azDist))
+    * smoothstep(0.002, 0.018, elev)
+    * (1.0 - smoothstep(0.045, 0.12, elev));
+
+  vec3 datumCol = mix(vec3(0.24, 0.30, 0.44), vec3(0.95, 0.58, 0.28), azWarm * 0.72);
+  sky += datumCol * (elevRing * 0.055 + zeroRing * 0.10 + azTicks * 0.065);
+
+  // Seamless lower hemisphere transition matching evalSkyHorizon identically
+  vec3 exactHorizon = evalSkyHorizon(dir, L);
+  sky = mix(sky, mix(exactHorizon, inkZenith, smoothstep(0.0, -0.24, elev)), smoothstep(0.005, -0.05, elev));
+
+  vec3 srgb = linearToSrgb(acesFilm(sky));
+  srgb += ignDither(gl_FragCoord.xy);
+  gl_FragColor = vec4(srgb, 1.0);
 }
 `;
 
+// ============================================================================
+// 2. MONOLITHIC OBSIDIAN CONTOUR SCULPTURE (AUYAN-TEPUY)
+// ============================================================================
 export const TEPUY_VERT = /* glsl */ `
-attribute vec3 aMeta;
+attribute vec3 aMeta; // x = rimDist, y = ridgeSalience, z = fallsGlowProx
 varying vec3 vWorldPos;
 varying vec3 vNormal;
 varying vec3 vMeta;
@@ -169,6 +174,9 @@ export const TEPUY_FRAG = /* glsl */ `
 precision highp float;
 uniform vec3 uSunDir;
 uniform float uTime;
+uniform float uDatumY;
+uniform float uPulseY;
+uniform float uPulseStrength;
 
 varying vec3 vWorldPos;
 varying vec3 vNormal;
@@ -176,148 +184,98 @@ varying vec3 vMeta;
 
 ${GLSL_COMMON}
 
-// Fast 3-octave FBM & ridged for high-FPS smooth analytical rock normals
-float fbm3(vec2 p) {
-  float v = 0.0;
-  float a = 0.5;
-  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-  v += a * vnoise(p); p = rot * p * 2.03; a *= 0.5;
-  v += a * vnoise(p); p = rot * p * 2.02; a *= 0.5;
-  v += a * vnoise(p);
-  return v;
-}
-
-float ridged3(vec2 p) {
-  float v = 0.0;
-  float a = 0.55;
-  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-  float n0 = 1.0 - abs(vnoise(p) * 2.0 - 1.0);
-  v += a * n0 * n0; p = rot * p * 2.12; a *= 0.48;
-  float n1 = 1.0 - abs(vnoise(p) * 2.0 - 1.0);
-  v += a * n1 * n1; p = rot * p * 2.11; a *= 0.48;
-  float n2 = 1.0 - abs(vnoise(p) * 2.0 - 1.0);
-  v += a * n2 * n2;
-  return v;
-}
-
-// True 3D triplanar rock height field for smooth analytical normal perturbation
-float sampleRockDetail(vec3 p, vec3 blendW) {
-  float warp = fbm3(p.xz * 0.16) * 0.82;
-  float hXY = ridged3(vec2(p.x * 0.36, p.y * 0.85 + warp)) * 0.65
-            + fbm3(vec2(p.x * 1.45, p.y * 2.40 + warp)) * 0.35;
-  float hZY = ridged3(vec2(p.z * 0.36, p.y * 0.85 + warp)) * 0.65
-            + fbm3(vec2(p.z * 1.45, p.y * 2.40 + warp)) * 0.35;
-  float hXZ = fbm3(p.xz * 0.48) * 0.6 + ridged3(p.xz * 1.35) * 0.4;
-  return hXY * blendW.z + hZY * blendW.x + hXZ * blendW.y;
-}
-
 void main() {
-  vec3 Ngeom = normalize(vNormal);
-  vec3 blendW = abs(Ngeom);
-  blendW = pow(blendW, vec3(4.0));
-  blendW /= max(blendW.x + blendW.y + blendW.z, 0.0001);
+  vec3 N = normalize(vNormal);
+  vec3 L = normalize(uSunDir);
+  vec3 V = normalize(cameraPosition - vWorldPos);
+  float camDist = length(cameraPosition - vWorldPos);
 
   float rimDist = vMeta.x;
-  float wetness = vMeta.z;
-  float slope = 1.0 - clamp(Ngeom.y, 0.0, 1.0);
-  float cliffMask = smoothstep(0.18, 0.48, slope) * smoothstep(2.8, 7.2, vWorldPos.y);
-
-  // High-frequency procedural triplanar rock relief with smooth analytical central-difference normals
-  // (zero 2x2 pixel-quad dFdx/dFdy blockiness!)
-  float rockH = sampleRockDetail(vWorldPos, blendW);
-  float microRock = fbm4(vec2((vWorldPos.x + vWorldPos.z) * 2.4, vWorldPos.y * 2.8));
-
-  float e = 0.12;
-  float hX = sampleRockDetail(vWorldPos + vec3(e, 0.0, 0.0), blendW) - rockH;
-  float hY = sampleRockDetail(vWorldPos + vec3(0.0, e, 0.0), blendW) - rockH;
-  float hZ = sampleRockDetail(vWorldPos + vec3(0.0, 0.0, e), blendW) - rockH;
-  vec3 grad = vec3(hX, hY, hZ) / e;
-  // Project gradient onto surface tangent plane for clean physical normal perturbation
-  vec3 tangGrad = grad - Ngeom * dot(grad, Ngeom);
-  float bumpStrength = mix(0.14, 0.42, cliffMask);
-  vec3 N = normalize(Ngeom - tangGrad * bumpStrength);
-
-  // Geological strata & dark vertical cyanobacteria water stains (iconic Auyan-tepuy texture!)
-  float strata = fbm4(vec2(vWorldPos.y * 0.65 + fbm4(vWorldPos.xz * 0.08) * 1.4, (vWorldPos.x - vWorldPos.z) * 0.06));
-  float fineBand = ridged4(vec2(vWorldPos.y * 1.85, (vWorldPos.x + vWorldPos.z) * 0.14));
-  float vertStreaks = fbm4(vec2((vWorldPos.x * 0.8 + vWorldPos.z * 0.6) * 0.58, vWorldPos.y * 0.07));
-  float darkStreakMask = smoothstep(0.45, 0.76, vertStreaks);
-
-  // 1. Authentic Roraima Quartzite Sandstone Cliff Palette
-  vec3 darkBasalt = vec3(0.048, 0.040, 0.042);
-  vec3 rustIron   = vec3(0.26, 0.095, 0.048);
-  vec3 ochreWall  = vec3(0.58, 0.245, 0.105);
-  vec3 warmRose   = vec3(0.76, 0.380, 0.175);
-
-  vec3 cliffCol = mix(rustIron, ochreWall, clamp(strata * 0.85 + microRock * 0.3, 0.0, 1.0));
-  cliffCol = mix(cliffCol, warmRose, smoothstep(0.54, 0.86, fineBand) * 0.62);
-  cliffCol = mix(cliffCol, darkBasalt, darkStreakMask * 0.72);
-  cliffCol *= 0.74 + 0.42 * rockH;
-
-  // Hanging moss & bromeliads clinging to horizontal micro-ledges on the sheer cliff!
-  float shelfMoss = smoothstep(0.42, 0.78, N.y) * smoothstep(5.0, 19.0, vWorldPos.y) * smoothstep(0.32, 0.72, microRock);
-  vec3 mossCol = mix(vec3(0.026, 0.068, 0.025), vec3(0.062, 0.125, 0.042), microRock);
-  cliffCol = mix(cliffCol, mossCol, shelfMoss * 0.75);
-
-  // 2. Weathered Summit Plateau (black-algae Precambrian rock + golden-emerald highland vegetation)
-  float plateauMask = smoothstep(17.5, 20.5, vWorldPos.y) * (1.0 - smoothstep(0.12, 0.42, slope));
-  float summFbm = fbm4(vWorldPos.xz * 0.28);
-  vec3 summitCol = mix(vec3(0.052, 0.048, 0.050), vec3(0.075, 0.115, 0.048), smoothstep(0.36, 0.72, summFbm));
-
-  // 3. Lush Gran Sabana Rainforest Floor & Talus Slopes (deep emerald canopy undergrowth)
-  float jungleFbm = fbm5(vWorldPos.xz * 0.38);
-  float jungleFine = vnoise(vWorldPos.xz * 3.2);
-  vec3 jungleCol = mix(vec3(0.012, 0.046, 0.018), vec3(0.036, 0.095, 0.032), jungleFbm * 0.7 + jungleFine * 0.3);
-
-  vec3 albedo = mix(jungleCol, cliffCol, cliffMask);
-  albedo = mix(albedo, summitCol, plateauMask * 0.92);
-
-  // Dark wet glistening rock directly behind Salto Angel plunge!
-  albedo = mix(albedo, albedo * 0.34, wetness * 0.85);
-
-  // Heroic Dawn Lighting
-  vec3 L = normalize(uSunDir);
-  vec3 V = normalize(cameraPosition - vWorldPos);
-  vec3 H = normalize(L + V);
+  float ridge = vMeta.y;
+  float fallsProx = vMeta.z;
 
   float ndotl = max(dot(N, L), 0.0);
-  // Canyon self-shadowing: deep lower jungle & recessed alcove sit in rich cool dawn shadow while upper cliffs blaze!
-  float elevSun = smoothstep(2.5, 13.5, vWorldPos.y + ndotl * 4.2);
-  float cavityAO = clamp(0.42 + 0.58 * rockH, 0.25, 1.0) * mix(0.68, 1.0, smoothstep(-3.0, 2.5, rimDist + vWorldPos.y * 0.2));
+  float ndotv = max(dot(N, V), 0.0);
+  float slope = 1.0 - clamp(N.y, 0.0, 1.0);
+  float cliffMask = smoothstep(0.18, 0.56, slope) * smoothstep(2.2, 7.2, vWorldPos.y);
+  float corniceMask = 1.0 - smoothstep(0.0, 1.05, abs(rimDist));
 
-  vec3 sunRadiance = vec3(2.85, 1.28, 0.48);
-  vec3 direct = albedo * sunRadiance * pow(ndotl, 1.08) * elevSun * cavityAO;
+  // 1. Sleek dark matte obsidian volume (#0D0F15) — velvety dark so luminous contours pop!
+  vec3 obsidianCore   = vec3(0.0095, 0.0112, 0.0178);
+  vec3 obsidianShadow = vec3(0.0145, 0.0180, 0.0285);
+  vec3 obsidianWarm   = vec3(0.0360, 0.0225, 0.0175);
 
-  // Wet rock specular sheen behind the waterfall + subtle quartzite sparkle
-  float specPow = mix(24.0, 72.0, wetness);
-  float specAmt = mix(0.04, 0.35, wetness);
-  float spec = pow(max(dot(N, H), 0.0), specPow) * specAmt * ndotl * elevSun;
-  direct += vec3(1.35, 0.85, 0.48) * spec;
+  float elevSun = smoothstep(2.0, 13.5, vWorldPos.y + ndotl * 4.5);
+  float sunFace = clamp(smoothstep(-0.18, 0.68, dot(N, L)) * elevSun, 0.0, 1.0);
 
-  // Rich twilight-blue sky hemisphere ambient + warm sandstone bounce light
-  vec3 skyTop = vec3(0.055, 0.095, 0.175);
-  vec3 warmBounce = vec3(0.165, 0.092, 0.062);
-  float hemi = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
-  vec3 ambient = albedo * mix(warmBounce * 0.65, skyTop, hemi) * (0.45 + 0.55 * cavityAO);
+  vec3 body = mix(obsidianCore, obsidianShadow, clamp(N.y * 0.35 + ridge * 0.28, 0.0, 1.0));
+  body = mix(body, obsidianWarm, sunFace * (0.42 + 0.36 * cliffMask));
 
-  // Warm grazing sunrise rim along sunlit cliff silhouettes
-  float fres = pow(1.0 - max(dot(N, V), 0.0), 4.0);
-  vec3 rim = vec3(1.15, 0.52, 0.20) * fres * cliffMask * elevSun * 0.36;
+  // Restrained architectural Fresnel silhouette edge (never washes out the dark obsidian!)
+  float fres = pow(max(1.0 - ndotv, 0.0), 4.2);
+  vec3 rimTint = mix(vec3(0.045, 0.062, 0.098), vec3(0.28, 0.135, 0.058), sunFace);
+  body += rimTint * fres * (0.20 + 0.30 * cliffMask);
 
-  vec3 color = direct + ambient + rim;
+  // 2. Razor-sharp luminous fwidth topographic elevation contours (major + minor)
+  float minorCoord = vWorldPos.y / 0.48;
+  float minorFw = max(fwidth(minorCoord), 0.0001);
+  float minorDist = abs(fract(minorCoord - 0.5) - 0.5) / minorFw;
+  float minorLine = 1.0 - smoothstep(0.0, 1.22, minorDist);
 
-  // Height-based canyon valley mist pooling gently in the deep jungle below (organic, zero hard cut!)
-  float mistNoise = fbm4(vWorldPos.xz * 0.055 + vec2(uTime * 0.012, uTime * 0.005));
-  float heightMist = exp(clamp(-(vWorldPos.y - 1.5 + (mistNoise - 0.5) * 3.2) * 0.22, -20.0, 0.0));
-  vec3 mistCol = evalDawnFogColor(-V, L);
-  color = mix(color, mistCol * 0.72, clamp(heightMist * 0.55, 0.0, 0.72));
+  float majorCoord = vWorldPos.y / 2.40;
+  float majorFw = max(fwidth(majorCoord), 0.0001);
+  float majorDist = abs(fract(majorCoord - 0.5) - 0.5) / majorFw;
+  float majorLine = 1.0 - smoothstep(0.0, 1.65, majorDist);
 
-  // Seamless atmospheric perspective fading distant ridges directly into sky horizon
-  float dist = length(cameraPosition - vWorldPos);
-  float distFog = 1.0 - exp(clamp(-max(dist - 22.0, 0.0) * 0.022, -20.0, 0.0));
-  float edgeFade = smoothstep(42.0, 58.0, length(vWorldPos.xz));
-  float fogAmt = clamp(max(distFog * 0.88, edgeFade), 0.0, 1.0);
-  color = mix(color, mistCol, fogAmt);
+  // Clean distance attenuation on minor rings prevents distant moire while major rings stay razor crisp
+  float minorFade = 1.0 - smoothstep(46.0, 96.0, camDist);
+  float baseQuiet = smoothstep(0.15, 1.6, vWorldPos.y);
+  float minorAmt = minorLine * minorFade * (0.26 + 0.34 * cliffMask + 0.14 * corniceMask) * baseQuiet;
+  float majorAmt = majorLine * (0.64 + 0.44 * cliffMask + 0.24 * corniceMask) * smoothstep(0.08, 0.9, vWorldPos.y);
+
+  // Calibrated contour palette: true warm sunrise gold (#F2B46E) sunlit, cool steel-blue (#5D6B82) shadow
+  vec3 coolSteelMinor = vec3(0.115, 0.162, 0.258);
+  vec3 coolSteelMajor = vec3(0.250, 0.338, 0.495);
+  vec3 warmGoldMinor  = vec3(0.660, 0.315, 0.105);
+  vec3 warmGoldMajor  = vec3(1.180, 0.575, 0.185);
+
+  vec3 minorCol = mix(coolSteelMinor, warmGoldMinor, sunFace);
+  vec3 majorCol = mix(coolSteelMajor, warmGoldMajor, sunFace);
+
+  // Subtle warm reflected waterfall glow on recessed cliff contours directly behind Salto Angel
+  vec3 fallsTint = vec3(1.05, 0.62, 0.26) * fallsProx * 0.34;
+  vec3 contourGlow = minorCol * minorAmt + majorCol * majorAmt + fallsTint * (minorAmt * 0.45 + majorAmt * 0.85 + 0.05);
+
+  // 3. Signature dahdor Lacquer Crimson (#C8102E) interactive elevation datum sweep + recenter pulse
+  vec3 crimsonCore = vec3(1.28, 0.020, 0.055);
+  vec3 crimsonHalo = vec3(0.72, 0.014, 0.038);
+
+  float dCursor = abs(vWorldPos.y - uDatumY);
+  float cursorBand = exp(clamp(-dCursor * 2.1, -20.0, 0.0));
+  float cursorFw = max(fwidth(vWorldPos.y), 0.002);
+  float cursorHairline = 1.0 - smoothstep(0.0, 1.85, dCursor / max(cursorFw, 0.030));
+  float cursorVisible = smoothstep(0.8, 2.5, vWorldPos.y);
+
+  float dPulse = vWorldPos.y - uPulseY;
+  float pulseTrail = exp(clamp(-abs(dPulse) * (dPulse < 0.0 ? 0.72 : 2.9), -20.0, 0.0)) * uPulseStrength;
+  float pulseHairline = (1.0 - smoothstep(0.0, 2.3, abs(dPulse) / max(cursorFw, 0.042))) * uPulseStrength;
+
+  float contourBoost = clamp(minorLine * 0.75 + majorLine * 1.15, 0.0, 1.25);
+  vec3 crimsonAccent =
+    crimsonCore * (cursorHairline * 0.38 * cursorVisible + pulseHairline * 1.02) +
+    crimsonHalo * (cursorBand * (0.12 + 0.52 * contourBoost) * cursorVisible +
+                   pulseTrail * (0.16 + 0.92 * contourBoost));
+
+  vec3 color = body + contourGlow + crimsonAccent;
+
+  // 4. Seamless transition into the 360-degree obsidian-indigo horizon basin
+  float radial = length(vWorldPos.xz - vec2(-2.5, -10.5));
+  float outerBlend = smoothstep(43.0, 56.0, radial);
+  vec3 basinCol = vec3(0.0088, 0.0108, 0.0182);
+  color = mix(color, basinCol, outerBlend * 0.85);
+
+  float distFog = 1.0 - exp(clamp(-max(camDist - 54.0, 0.0) * 0.0075, -20.0, 0.0));
+  color = mix(color, evalSkyHorizon(-V, L) * 0.38, clamp(distFog * 0.45, 0.0, 0.65));
 
   vec3 srgb = linearToSrgb(acesFilm(color));
   srgb += ignDither(gl_FragCoord.xy);
@@ -325,88 +283,17 @@ void main() {
 }
 `;
 
-export const CANOPY_VERT = /* glsl */ `
-attribute vec3 aColor;
-uniform float uTime;
-
+// ============================================================================
+// 3. 360-DEGREE HORIZON BASIN & GHOSTLY DISTANT GRAN SABANA TEPUYS
+// ============================================================================
+export const BASIN_VERT = /* glsl */ `
+attribute vec2 aBasin; // x = radialDist, y = tepuyMask
 varying vec3 vWorldPos;
 varying vec3 vNormal;
-varying vec3 vColor;
+varying vec2 vBasin;
 
 void main() {
-  vColor = aColor;
-  vec4 instOrigin = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-  // Subtle tropical breeze rustling upper canopy crowns
-  float sway = sin(uTime * 1.15 + instOrigin.x * 0.6 + instOrigin.z * 0.4) * 0.045 * max(position.y, 0.0);
-  vec3 displaced = position + vec3(sway, 0.0, sway * 0.6);
-  vec4 wp = modelMatrix * instanceMatrix * vec4(displaced, 1.0);
-  vWorldPos = wp.xyz;
-  vNormal = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
-  gl_Position = projectionMatrix * viewMatrix * wp;
-}
-`;
-
-export const CANOPY_FRAG = /* glsl */ `
-precision highp float;
-uniform vec3 uSunDir;
-uniform float uTime;
-
-varying vec3 vWorldPos;
-varying vec3 vNormal;
-varying vec3 vColor;
-
-${GLSL_COMMON}
-
-void main() {
-  vec3 Ngeom = normalize(vNormal);
-  vec3 L = normalize(uSunDir);
-  vec3 V = normalize(cameraPosition - vWorldPos);
-
-  // High-frequency lush tropical leaf-cluster micro-detail & soft botanical normal variation
-  vec2 leafCoord = vWorldPos.xz * 3.2 + vec2(vWorldPos.y * 2.1, -vWorldPos.y * 1.7);
-  float leafMacro = fbm4(vWorldPos.xz * 0.85);
-  float leafFine  = fbm4(leafCoord);
-  float leafMicro = vnoise(leafCoord * 3.4);
-  float leafDapple = leafMacro * 0.38 + leafFine * 0.42 + leafMicro * 0.20;
-
-  // Subtle organic normal wobble so foliage catches dappled dawn sun like thousands of leaves
-  vec3 N = normalize(Ngeom + vec3((leafFine - 0.5) * 0.55, (leafMicro - 0.5) * 0.35, (leafMacro - 0.5) * 0.55));
-
-  // Rich emerald/olive/moss rainforest variation with deep cool interior occlusion
-  float crownTop = smoothstep(-0.35, 0.85, Ngeom.y);
-  vec3 deepCanopy = vColor * vec3(0.45, 0.58, 0.55);
-  vec3 sunlitLeaf = vColor * vec3(1.18, 1.32, 0.90);
-  vec3 leafCol = mix(deepCanopy, sunlitLeaf, clamp(crownTop * 0.65 + leafDapple * 0.55, 0.0, 1.0));
-
-  float ndotl = max(dot(N, L), 0.0);
-  float wrapLight = max(dot(N, L) * 0.65 + 0.35, 0.0);
-  float sss = pow(max(dot(-V, L), 0.0), 3.2) * 0.28 * crownTop;
-  float sunReach = smoothstep(1.2, 8.8, vWorldPos.y + 2.8);
-
-  vec3 direct = leafCol * vec3(2.15, 1.18, 0.44) * (ndotl * 0.58 + wrapLight * 0.20 + sss) * sunReach;
-  vec3 ambient = leafCol * mix(vec3(0.022, 0.044, 0.072), vec3(0.075, 0.120, 0.155), crownTop);
-  vec3 color = direct + ambient;
-
-  // Seamless valley mist pooling softly across the lower rainforest floor
-  float mistNoise = fbm4(vWorldPos.xz * 0.055 + vec2(uTime * 0.012, uTime * 0.005));
-  float heightMist = exp(clamp(-(vWorldPos.y - 1.5 + (mistNoise - 0.5) * 3.2) * 0.22, -20.0, 0.0));
-  vec3 mistCol = evalDawnFogColor(-V, L);
-  color = mix(color, mistCol * 0.72, clamp(heightMist * 0.58, 0.0, 0.74));
-
-  float dist = length(cameraPosition - vWorldPos);
-  float distFog = 1.0 - exp(clamp(-max(dist - 22.0, 0.0) * 0.022, -20.0, 0.0));
-  color = mix(color, mistCol, clamp(distFog * 0.88, 0.0, 1.0));
-
-  vec3 srgb = linearToSrgb(acesFilm(color));
-  srgb += ignDither(gl_FragCoord.xy);
-  gl_FragColor = vec4(srgb, 1.0);
-}
-`;
-
-export const DISTANT_TEPUY_VERT = /* glsl */ `
-varying vec3 vWorldPos;
-varying vec3 vNormal;
-void main() {
+  vBasin = aBasin;
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorldPos = wp.xyz;
   vNormal = normalize(mat3(modelMatrix) * normal);
@@ -414,253 +301,265 @@ void main() {
 }
 `;
 
-export const DISTANT_TEPUY_FRAG = /* glsl */ `
+export const BASIN_FRAG = /* glsl */ `
 precision highp float;
 uniform vec3 uSunDir;
+uniform float uPulseProgress;
+uniform float uPulseStrength;
+
 varying vec3 vWorldPos;
 varying vec3 vNormal;
+varying vec2 vBasin;
+
 ${GLSL_COMMON}
 
 void main() {
   vec3 N = normalize(vNormal);
   vec3 L = normalize(uSunDir);
-  vec3 V = normalize(cameraPosition - vWorldPos);
+  vec3 viewDir = normalize(vWorldPos - cameraPosition);
+  float r = vBasin.x;
+  float tepuyMask = vBasin.y;
+
+  vec2 dXZ = normalize(vec2(vWorldPos.x + 2.5, vWorldPos.z + 10.5) + vec2(0.0001));
+  vec2 sXZ = normalize(L.xz + vec2(0.0001));
+  float azWarm = pow(max(dot(dXZ, sXZ), 0.0), 1.85);
+
+  // Dark obsidian-indigo basin floor matching the monolith outer skirt
+  vec3 basinBase = vec3(0.0088, 0.0108, 0.0182);
+  vec3 skyHorizonCol = evalSkyHorizon(viewDir, L);
+
+  // 1. Subtle receding concentric topographic contour rings across all 360 degrees
+  float minorR = r / 5.5;
+  float minorRing = 1.0 - smoothstep(0.0, 1.25, abs(fract(minorR - 0.5) - 0.5) / max(fwidth(minorR), 0.0001));
+
+  float majorR = r / 22.0;
+  float majorRing = 1.0 - smoothstep(0.0, 1.50, abs(fract(majorR - 0.5) - 0.5) / max(fwidth(majorR), 0.0001));
+
+  // Delicate radial cartographic bearing hairlines every 30 degrees
+  float ang = atan(vWorldPos.z + 10.5, vWorldPos.x + 2.5);
+  float rayCoord = ang * (6.0 / 3.14159265);
+  float rayLine = 1.0 - smoothstep(0.0, 1.20, abs(fract(rayCoord - 0.5) - 0.5) / max(fwidth(rayCoord), 0.0001));
+
+  // Quietly receding distance falloff so rings read as architectural drafting, never stark stripes
+  float floorFade = smoothstep(34.0, 52.0, r) * (1.0 - smoothstep(92.0, 152.0, r)) * (1.0 - tepuyMask * 0.90);
+  vec3 ringCol = mix(vec3(0.11, 0.15, 0.24), vec3(0.56, 0.28, 0.12), azWarm * 0.68);
+  vec3 floorLines = ringCol * (minorRing * 0.11 + majorRing * 0.28 + rayLine * 0.055) * floorFade;
+
+  // Outward Lacquer Crimson (#C8102E) radial ripple across concentric basin rings on recenter
+  float rippleR = 38.0 + uPulseProgress * 115.0;
+  float rippleBand = exp(clamp(-abs(r - rippleR) * 0.14, -20.0, 0.0)) * uPulseStrength * floorFade;
+  vec3 crimsonRipple = vec3(1.08, 0.020, 0.050) * rippleBand * (0.12 + 0.85 * max(minorRing, majorRing));
+
+  // 2. Ghostly distant Gran Sabana tepuy outlines around the 360-degree horizon
   float ndotl = max(dot(N, L), 0.0);
-  vec3 rockCol = mix(vec3(0.06, 0.08, 0.13), vec3(0.45, 0.25, 0.16), ndotl * 0.75 + 0.15);
-  vec3 fogCol = evalDawnFogColor(-V, L);
-  float dist = length(cameraPosition - vWorldPos);
-  // Heavily veiled in golden dawn atmospheric perspective so it reads as 15km away!
-  float fogAmt = clamp(0.68 + 0.30 * smoothstep(55.0, 130.0, dist), 0.0, 0.96);
-  vec3 color = mix(rockCol, fogCol, fogAmt);
+  float distContourCoord = vWorldPos.y / 2.6;
+  float distContour = 1.0 - smoothstep(0.0, 1.55, abs(fract(distContourCoord - 0.5) - 0.5) / max(fwidth(distContourCoord), 0.0001));
+  float cliffSlope = 1.0 - clamp(N.y, 0.0, 1.0);
+  float silhouetteEdge = smoothstep(0.28, 0.82, cliffSlope) * smoothstep(2.0, 13.0, vWorldPos.y);
+
+  vec3 ghostBody = mix(vec3(0.014, 0.018, 0.032), vec3(0.11, 0.054, 0.052), ndotl * 0.45 + azWarm * 0.35);
+  vec3 ghostEdge = mix(vec3(0.16, 0.22, 0.34), vec3(0.76, 0.36, 0.16), azWarm * 0.80);
+  vec3 ghostCol = ghostBody + ghostEdge * (distContour * 0.22 + silhouetteEdge * 0.24) * smoothstep(1.5, 6.5, vWorldPos.y);
+
+  vec3 color = mix(basinBase + floorLines + crimsonRipple, ghostCol, tepuyMask * 0.90);
+
+  // Seamless atmospheric fade into exact SKY_FRAG horizon color at r -> 194 (ZERO horizon seam in 360 deg!)
+  float horizonFade = smoothstep(88.0, 192.0, r);
+  float ghostVeil = mix(pow(horizonFade, 1.25), clamp(0.38 + horizonFade * 0.48, 0.0, 0.84), tepuyMask);
+  color = mix(color, skyHorizonCol, ghostVeil);
+
   vec3 srgb = linearToSrgb(acesFilm(color));
   srgb += ignDither(gl_FragCoord.xy);
   gl_FragColor = vec4(srgb, 1.0);
 }
 `;
 
-export const WATERFALL_VERT = /* glsl */ `
-varying vec2 vUv;
-varying vec3 vWorldPos;
+// ============================================================================
+// 4. GPU LIDAR SCULPTURE PARTICLE CLOUD (~12,000 FINE SUB-PIXEL POINTS)
+// ============================================================================
+export const LIDAR_VERT = /* glsl */ `
+attribute vec4 aLidar; // x = sunFactor, y = kind, z = phase, w = size
+uniform float uTime;
+uniform float uPixelRatio;
+uniform float uDatumY;
+uniform float uPulseY;
+uniform float uPulseStrength;
+
+varying float vSunFactor;
+varying float vCrimson;
+varying float vAlpha;
+
 void main() {
-  vUv = uv;
+  float sunFactor = aLidar.x;
+  float kind = aLidar.y;
+  float phase = aLidar.z;
+  float baseSize = aLidar.w;
+
   vec4 wp = modelMatrix * vec4(position, 1.0);
-  vWorldPos = wp.xyz;
-  gl_Position = projectionMatrix * viewMatrix * wp;
+  vec4 mv = viewMatrix * wp;
+  gl_Position = projectionMatrix * mv;
+
+  // React smoothly to both the cursor datum and the ascending Lacquer Crimson recenter sweep
+  float cursorNear = exp(clamp(-abs(wp.y - uDatumY) * 1.75, -20.0, 0.0)) * 0.55;
+  float pulseNear = exp(clamp(-abs(wp.y - uPulseY) * 0.95, -20.0, 0.0)) * uPulseStrength * 1.15;
+  float crimson = clamp(cursorNear + pulseNear, 0.0, 1.0);
+
+  float shimmer = 0.78 + 0.22 * sin(uTime * (1.2 + phase * 1.4) + phase * 62.8318);
+  float kindAlpha = kind < 0.5 ? 0.92 : (kind < 1.5 ? 0.78 : (kind < 2.5 ? 0.84 : 0.48));
+
+  vSunFactor = sunFactor;
+  vCrimson = crimson;
+  vAlpha = clamp(kindAlpha * shimmer + crimson * 0.35, 0.0, 1.0);
+
+  float dist = max(-mv.z, 1.0);
+  float ptSize = (baseSize + crimson * 0.45) * uPixelRatio * (58.0 / dist);
+  gl_PointSize = clamp(ptSize, 1.2, 4.0);
 }
 `;
 
-export const WATERFALL_FRAG = /* glsl */ `
+export const LIDAR_FRAG = /* glsl */ `
 precision highp float;
-uniform float uTime;
-uniform vec3 uSunDir;
-uniform float uOpacity;
-uniform float uSeed;
-
-varying vec2 vUv;
-varying vec3 vWorldPos;
+varying float vSunFactor;
+varying float vCrimson;
+varying float vAlpha;
 
 ${GLSL_COMMON}
 
 void main() {
-  // vUv.y = 1 at cliff lip, 0 at plunge base
-  float fallT = 1.0 - vUv.y;
-  // Subtle organic wind wave displacing the gossamer veil horizontally near the bottom
-  float windWave = (fbm4(vec2(vUv.y * 2.4 + uTime * 0.55, uSeed)) - 0.5) * 0.24 * fallT * fallT;
-  float uShifted = vUv.x + windWave;
-  float edge = 1.0 - abs(uShifted * 2.0 - 1.0);
+  float r = length(gl_PointCoord - vec2(0.5));
+  float disc = smoothstep(0.5, 0.06, r);
 
-  // Silky braided water filaments surging off the lip, atomizing into fine gossamer mist below
-  float coreMask = smoothstep(0.08, 0.88, edge);
-  float silk1 = fbm5(vec2(uShifted * 6.5 + uSeed, vUv.y * 2.6 + uTime * 0.88));
-  float silk2 = fbm4(vec2(uShifted * 16.0 - uSeed * 0.7, vUv.y * 6.8 + uTime * 1.65));
-  float fineMist = fbm4(vec2(uShifted * 4.2 + uTime * 0.14, vUv.y * 3.8 + uTime * 0.65));
+  vec3 coolLidar = vec3(0.30, 0.42, 0.62);
+  vec3 goldLidar = vec3(1.38, 0.78, 0.30);
+  vec3 crimsonLidar = vec3(1.65, 0.030, 0.072);
 
-  float upperBraids = smoothstep(0.24, 0.78, silk1 * 0.55 + silk2 * 0.45);
-  float lowerGossamer = smoothstep(0.18, 0.72, fineMist * 0.65 + silk1 * 0.35) * 0.62;
-  float bodyPattern = mix(upperBraids, lowerGossamer, smoothstep(0.32, 0.92, fallT));
-
-  // Luminous white plunge surge right where the river leaps off the rock lip
-  float lipSurge = smoothstep(0.82, 0.97, vUv.y) * smoothstep(0.22, 0.86, edge) * 0.52;
-
-  float topFade = smoothstep(1.0, 0.94, vUv.y);
-  float botFade = smoothstep(0.0, 0.34, vUv.y);
-  float alpha = (coreMask * bodyPattern + lipSurge) * topFade * botFade * uOpacity;
-
-  // Dawn light illuminating falling silk water & warm golden mist scatter
-  vec3 V = normalize(cameraPosition - vWorldPos);
-  vec3 L = normalize(uSunDir);
-  float sunScatter = 0.52 + 0.48 * pow(max(dot(-V, L), 0.0), 2.0);
-  vec3 waterCool = vec3(0.74, 0.84, 0.95);
-  vec3 waterGold = vec3(1.62, 1.15, 0.68);
-  vec3 col = mix(waterCool, waterGold, clamp(0.42 + 0.48 * sunScatter * (0.35 + 0.65 * vUv.y), 0.0, 1.0));
+  vec3 col = mix(coolLidar, goldLidar, vSunFactor);
+  col = mix(col, crimsonLidar, vCrimson);
 
   vec3 srgb = linearToSrgb(acesFilm(col));
-  gl_FragColor = vec4(srgb, clamp(alpha, 0.0, 0.92));
+  gl_FragColor = vec4(srgb, disc * vAlpha * 0.84);
 }
 `;
 
-export const SPRAY_VERT = /* glsl */ `
-attribute vec4 aSeed; // x=phase, y=speed, z=size, w=kind (0=wind-sheared mist, 1=plunge-basin mist)
+// ============================================================================
+// 5. LUMINOUS PARTICLE SALTO ANGEL (~3,200 FREE-FALL & BASE MIST SPARKS)
+// ============================================================================
+export const FALLS_VERT = /* glsl */ `
+attribute vec4 aFall;      // x = phase, y = speed, z = lateral (-1..1), w = role (0,1,2,3)
+attribute vec2 aFallExtra; // x = radialSeed (0..1), y = sizeScale
+
 uniform float uTime;
 uniform vec3 uLipPos;
 uniform float uDropHeight;
 uniform float uPixelRatio;
 
 varying float vAlpha;
-varying float vKind;
-varying float vSeed;
+varying float vWarmth;
+varying float vIsSpark;
 
 void main() {
-  float phase = aSeed.x;
-  float speed = aSeed.y;
-  float baseSize = aSeed.z;
-  float kind = aSeed.w;
-  vKind = kind;
-  vSeed = phase;
+  float phase = aFall.x;
+  float speed = aFall.y;
+  float lateral = aFall.z;
+  float role = aFall.w;
+  float radialSeed = aFallExtra.x;
+  float sizeScale = aFallExtra.y;
 
   float t = fract(phase + uTime * speed);
+  float h1 = fract(sin(phase * 197.3 + lateral * 53.1) * 43758.5453);
+  float h2 = fract(sin(phase * 313.7 + radialSeed * 89.7) * 43758.5453);
+
   vec3 pos = uLipPos;
+  float alpha = 0.0;
+  float warmth = 0.0;
+  float isSpark = 0.0;
+  float ptMul = 1.0;
 
-  // Deterministic pseudo-random hashes per particle
-  float h1 = fract(sin(phase * 191.3 + 1.7) * 43758.5453);
-  float h2 = fract(sin(phase * 317.9 + 5.3) * 43758.5453);
-  float h3 = fract(sin(phase * 523.1 + 9.1) * 43758.5453);
+  if (role < 2.5) {
+    // True parabolic free-fall trajectory pouring cleanly over the sculpted cliff lip
+    float isTrickle = step(1.5, role);
+    float isVeil = step(0.5, role) * (1.0 - isTrickle);
 
-  if (kind < 0.5) {
-    // Soft gossamer mist wisps peeling gently off the lower 70% of Salto Angel (zero crisp snowballs!)
-    float fallPos = 0.18 + t * 0.84;
-    float spread = 0.65 + fallPos * 3.4;
-    pos.x += (h1 - 0.5) * spread + pow(fallPos, 1.65) * 1.15 + t * 0.9;
-    pos.y -= fallPos * uDropHeight;
-    pos.z += pow(fallPos, 0.55) * 2.55 + (h2 - 0.5) * spread * 0.65;
-    vAlpha = smoothstep(0.0, 0.25, t) * smoothstep(1.0, 0.35, t) * 0.15;
+    vec3 lip = uLipPos + vec3(2.35, 0.10, 1.10) * isTrickle;
+    float drop = uDropHeight * mix(1.0, 0.84, isTrickle);
+
+    float tSafe = max(t, 0.0001);
+    float throwZ = mix(2.75, 2.15, isTrickle) + isVeil * 0.35;
+    float driftX = mix(1.05, 0.75, isTrickle) + isVeil * 0.55;
+
+    // Tight luminous chalk-gold core at the lip, gracefully feathering out as it plunges 979m
+    float spreadBase = mix(0.32, 0.16, isTrickle) + isVeil * 0.48;
+    float spread = spreadBase * (0.34 + pow(tSafe, 0.90) * (1.75 + isVeil * 1.25));
+    float windSway = sin(t * 6.5 - uTime * 1.35 + h1 * 6.28318) * 0.22 * t * (1.0 + isVeil * 0.85);
+
+    pos.x = lip.x + pow(tSafe, 1.65) * driftX + lateral * spread + windSway;
+    pos.y = lip.y - (0.14 * t + 0.86 * t * t) * drop;
+    pos.z = lip.z + pow(tSafe, 0.58) * throwZ + (radialSeed - 0.5) * spread * 0.65;
+
+    float lipFade = smoothstep(0.0, 0.035, t);
+    float botFade = 1.0 - smoothstep(0.84, 1.0, t);
+    float shimmer = 0.84 + 0.16 * sin(uTime * 3.8 + h2 * 40.0);
+    float baseOp = mix(0.95, 0.48, isTrickle);
+    baseOp = mix(baseOp, 0.62, isVeil);
+
+    alpha = lipFade * botFade * baseOp * shimmer;
+    warmth = clamp(0.14 + t * 0.68 + isVeil * 0.18, 0.0, 1.0);
+    isSpark = 0.0;
+    ptMul = mix(1.25, 1.45, isVeil) * (0.95 + t * 0.65);
   } else {
-    // Filled volumetric plunge-pool mist billowing organically out of the canyon base (ZERO hollow ring!)
-    float ang = h1 * 6.28318 + uTime * 0.06 * (h3 - 0.5);
-    // sqrt(h2) fills the interior disk smoothly instead of concentrating particles on an outer circle!
-    float rad = sqrt(h2) * (1.2 + t * 6.2);
-    pos.x += cos(ang) * rad + 0.95 + t * 1.4;
-    pos.y = uLipPos.y - uDropHeight + 0.2 + pow(t, 0.85) * (4.2 + h3 * 4.5);
-    pos.z += sin(ang) * rad * 0.85 + 2.8;
-    vAlpha = smoothstep(0.0, 0.28, t) * smoothstep(1.0, 0.32, t) * 0.18;
+    // Shimmering golden mist sparks gently dispersing out of the plunge basin (filled disk, zero ring!)
+    float ang = (lateral * 0.5 + 0.5) * 6.28318 + uTime * 0.08 * (h1 - 0.5);
+    float rad = sqrt(max(radialSeed, 0.0001)) * (0.85 + t * 6.2);
+    float swirl = sin(uTime * 0.9 + h2 * 18.0) * 0.35;
+
+    pos.x = uLipPos.x + 1.05 + cos(ang) * rad + t * 1.15 + swirl;
+    pos.y = uLipPos.y - uDropHeight + 0.15 + pow(max(t, 0.0001), 0.78) * (3.6 + h1 * 3.8);
+    pos.z = uLipPos.z + 2.75 + sin(ang) * rad * 0.82;
+
+    float sparkle = 0.65 + 0.35 * sin(uTime * (2.4 + h1 * 3.0) + h2 * 62.8318);
+    alpha = smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.45, 1.0, t)) * 0.78 * sparkle;
+    warmth = clamp(0.52 + t * 0.48, 0.0, 1.0);
+    isSpark = 1.0;
+    ptMul = 1.35 + (1.0 - t) * 0.45;
   }
 
   vec4 mv = modelViewMatrix * vec4(pos, 1.0);
   gl_Position = projectionMatrix * mv;
+
+  vAlpha = alpha;
+  vWarmth = warmth;
+  vIsSpark = isSpark;
+
   float dist = max(-mv.z, 1.0);
-  gl_PointSize = clamp((baseSize * uPixelRatio * 290.0) / dist, 12.0, 210.0);
+  float ptSize = sizeScale * ptMul * uPixelRatio * (118.0 / dist);
+  gl_PointSize = clamp(ptSize, 1.8, 9.2);
 }
 `;
 
-export const SPRAY_FRAG = /* glsl */ `
+export const FALLS_FRAG = /* glsl */ `
 precision highp float;
-uniform vec3 uSunDir;
-uniform float uTime;
 varying float vAlpha;
-varying float vKind;
-varying float vSeed;
+varying float vWarmth;
+varying float vIsSpark;
 
 ${GLSL_COMMON}
 
 void main() {
-  vec2 p = gl_PointCoord * 2.0 - 1.0;
-  float r = length(p);
-  float radial = smoothstep(1.0, 0.15, r);
+  vec2 centered = gl_PointCoord - vec2(0.5);
+  // Falling particles stretch gracefully into luminous vertical silk filaments; base sparks stay circular
+  vec2 shaped = mix(centered * vec2(2.15, 0.92), centered * vec2(1.0, 1.0), vIsSpark);
+  float r = length(shaped);
+  float glow = exp(clamp(-r * r * 11.0, -20.0, 0.0)) * smoothstep(0.5, 0.04, r);
 
-  // Soft FBM cloud-wisp alpha modulation so every particle reads as delicate mist, never round dots!
-  vec2 q = gl_PointCoord * 2.4 + vec2(vSeed * 9.7 + uTime * 0.05, vSeed * 5.3 - uTime * 0.08);
-  float wisp = fbm4(q);
-  float soft = radial * radial * smoothstep(0.24, 0.82, wisp);
+  // Luminous chalk-gold surge at lip -> warm sunrise gold cascade -> golden amber base mist sparks
+  vec3 chalkGold = vec3(2.25, 1.88, 1.32);
+  vec3 dawnGold  = vec3(1.82, 1.18, 0.56);
+  vec3 mistAmber = vec3(1.48, 0.78, 0.32);
 
-  vec3 col = mix(vec3(1.18, 0.94, 0.72), vec3(0.98, 0.74, 0.54), vKind);
-  vec3 srgb = linearToSrgb(acesFilm(col));
-  gl_FragColor = vec4(srgb, soft * vAlpha);
-}
-`;
-
-// TRUE DEPTH-SOFTENED VOLUMETRIC CLOUD BILLBOARDS (ZERO HARD INTERSECTION LINES!)
-export const SOFT_CLOUD_VERT = /* glsl */ `
-attribute vec4 aCloudData; // x=scaleX, y=scaleY, z=seed, w=opacity
-attribute vec3 aCloudPos;
-
-varying vec2 vUv;
-varying vec3 vWorldPos;
-varying vec2 vSeedOp;
-varying float vViewZ;
-
-void main() {
-  vUv = uv;
-  vSeedOp = aCloudData.zw;
-
-  // Camera-facing soft volumetric billboard
-  vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
-  vec3 up    = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-  vec3 wp = aCloudPos + right * (position.x * aCloudData.x) + up * (position.y * aCloudData.y);
-
-  vWorldPos = wp;
-  vec4 mv = viewMatrix * vec4(wp, 1.0);
-  vViewZ = -mv.z;
-  gl_Position = projectionMatrix * mv;
-}
-`;
-
-export const SOFT_CLOUD_FRAG = /* glsl */ `
-precision highp float;
-uniform sampler2D uDepthTex;
-uniform vec2 uResolution;
-uniform float uNear;
-uniform float uFar;
-uniform float uTime;
-uniform vec3 uSunDir;
-
-varying vec2 vUv;
-varying vec3 vWorldPos;
-varying vec2 vSeedOp;
-varying float vViewZ;
-
-${GLSL_COMMON}
-
-float linearizeDepth(float d) {
-  float z = d * 2.0 - 1.0;
-  return (2.0 * uNear * uFar) / max(uFar + uNear - z * (uFar - uNear), 0.0001);
-}
-
-void main() {
-  vec2 centered = vUv * 2.0 - 1.0;
-  float r = length(centered);
-  float radial = smoothstep(1.0, 0.12, r);
-
-  float seed = vSeedOp.x;
-  float baseOp = vSeedOp.y;
-
-  // Organic drifting billowing cumulus cloud shape
-  vec2 drift = vec2(uTime * 0.022, -uTime * 0.006);
-  vec2 q = vUv * 2.6 + vec2(seed * 4.3, seed * 2.7) + drift;
-  float n1 = fbm4(q);
-  float n2 = fbm4(q * 2.1 + vec2(n1 * 0.9, -n1 * 0.6));
-  float puff = smoothstep(0.26, 0.78, n1 * 0.55 + n2 * 0.45) * radial * radial;
-
-  // Hardware Depth-Buffer Soft Particle Fade: ZERO hard cutting edge against rock walls!
-  vec2 screenUv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
-  float rawDepth = texture2D(uDepthTex, screenUv).r;
-  float sceneZ = linearizeDepth(rawDepth);
-  float depthDelta = sceneZ - vViewZ;
-  float softDepthFade = smoothstep(-1.5, 6.5, depthDelta);
-
-  vec3 V = normalize(cameraPosition - vWorldPos);
-  vec3 L = normalize(uSunDir);
-  float forward = pow(max(dot(-V, L), 0.0), 3.6);
-  // Top-lit cloud puff shading (warm dawn amber tops, cool twilight-indigo undersides)
-  float topLight = clamp(vUv.y * 0.75 + n2 * 0.4, 0.0, 1.0);
-  vec3 shadowCol = vec3(0.095, 0.122, 0.185);
-  vec3 creamCol  = vec3(0.86, 0.74, 0.66);
-  vec3 goldEdge  = vec3(1.48, 0.80, 0.36);
-
-  vec3 col = mix(shadowCol, creamCol, smoothstep(0.18, 0.85, topLight));
-  col = mix(col, goldEdge, clamp(forward * 0.82 + smoothstep(0.58, 0.95, topLight) * 0.32, 0.0, 1.0));
+  vec3 col = mix(chalkGold, dawnGold, smoothstep(0.0, 0.66, vWarmth));
+  col = mix(col, mistAmber, vIsSpark * 0.42 + smoothstep(0.66, 1.0, vWarmth) * 0.34);
 
   vec3 srgb = linearToSrgb(acesFilm(col));
-  srgb += ignDither(gl_FragCoord.xy);
-  gl_FragColor = vec4(srgb, clamp(puff * baseOp * softDepthFade, 0.0, 0.82));
+  gl_FragColor = vec4(srgb, clamp(glow * vAlpha, 0.0, 0.96));
 }
 `;
