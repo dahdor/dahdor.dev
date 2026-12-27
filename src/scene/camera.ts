@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 
-import { evaluateRimDistance, sampleLandscapeHeight } from './terrain';
+import { evaluateRimDistance, sampleGranSabanaField, sampleLandscapeHeight } from './terrain';
 
 export interface OrbitTarget {
   azimuth: number;
@@ -32,9 +32,13 @@ export function shortestArcAzimuth(currentAzimuth: number, targetAzimuth: number
   return targetAzimuth + delta;
 }
 
+function sampleWorldTerrainY(x: number, z: number): number {
+  return Math.max(sampleLandscapeHeight(x, z).y, sampleGranSabanaField(x, z, true).y);
+}
+
 /**
  * Resolves a collision-free camera position for any (azimuth, elevation, distance),
- * keeping the near plane outside the sheer cliff perimeter and above the terrain surface.
+ * keeping the near plane outside the sheer cliff perimeter and above all terrain including sister tepuys.
  */
 export function resolveSafeCameraPosition(
   lookTarget: Vector3,
@@ -66,13 +70,13 @@ export function resolveSafeCameraPosition(
     }
   }
 
-  const footprint = 2.4;
+  const footprint = 3.2;
   const maxTerrainY = Math.max(
-    sampleLandscapeHeight(cx, cz).y,
-    sampleLandscapeHeight(cx + footprint, cz).y,
-    sampleLandscapeHeight(cx - footprint, cz).y,
-    sampleLandscapeHeight(cx, cz + footprint).y,
-    sampleLandscapeHeight(cx, cz - footprint).y,
+    sampleWorldTerrainY(cx, cz),
+    sampleWorldTerrainY(cx + footprint, cz),
+    sampleWorldTerrainY(cx - footprint, cz),
+    sampleWorldTerrainY(cx, cz + footprint),
+    sampleWorldTerrainY(cx, cz - footprint),
   );
   cy = Math.max(cy, maxTerrainY + 3.8);
 
