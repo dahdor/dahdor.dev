@@ -38,7 +38,8 @@ describe('Auyan-tepuy & Gran Sabana procedural geometry invariants', () => {
   });
 
   test('LiDAR point cloud populates cornice and cliff buttresses with finite coordinates', () => {
-    const geo = buildLidarCloud(12000);
+    const tepuy = buildTepuyGeometry(112, 96);
+    const geo = buildLidarCloud(12000, undefined, tepuy);
     const pos = geo.attributes.position!;
     const meta = geo.attributes.aLidar!;
     expect(pos.count).toBe(12000);

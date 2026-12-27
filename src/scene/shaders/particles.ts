@@ -25,7 +25,9 @@ void main() {
   float cursorNear = exp(clamp(-abs(wp.y - uDatumY) * 1.75, -20.0, 0.0)) * 0.55;
   float pulseNearSum = 0.0;
   for (int i = 0; i < 6; i++) {
-    pulseNearSum += exp(clamp(-abs(wp.y - uPulseYs[i]) * 0.95, -20.0, 0.0)) * uPulseStrs[i];
+    if (uPulseStrs[i] > 0.001) {
+      pulseNearSum += exp(clamp(-abs(wp.y - uPulseYs[i]) * 0.95, -20.0, 0.0)) * uPulseStrs[i];
+    }
   }
   float crimson = clamp(cursorNear + pulseNearSum * 1.15, 0.0, 1.0);
 
@@ -136,7 +138,9 @@ void main() {
   float dCursor = abs(vWorldPos.y - uDatumY);
   float pulseWaveHit = 0.0;
   for (int i = 0; i < 6; i++) {
-    pulseWaveHit += exp(clamp(-abs(vWorldPos.y - uPulseYs[i]) * 1.4, -20.0, 0.0)) * uPulseStrs[i];
+    if (uPulseStrs[i] > 0.001) {
+      pulseWaveHit += exp(clamp(-abs(vWorldPos.y - uPulseYs[i]) * 1.25, -20.0, 0.0)) * uPulseStrs[i];
+    }
   }
   float crimsonHit = clamp(
     exp(clamp(-dCursor * 2.4, -20.0, 0.0)) * 0.28 + pulseWaveHit * 0.85,

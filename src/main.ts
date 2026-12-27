@@ -8,6 +8,15 @@ applyLang(currentLang);
 const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement | null;
 const fallback = document.getElementById('webgl-fallback');
 const orbitHint = document.getElementById('orbit-hint');
+const loader = document.getElementById('app-loader');
+
+function dismissLoader(): void {
+  if (!loader || loader.classList.contains('is-ready')) return;
+  loader.classList.add('is-ready');
+  const remove = () => loader.remove();
+  loader.addEventListener('transitionend', remove, { once: true });
+  window.setTimeout(remove, 700);
+}
 
 let scene: AuyanScene | null = null;
 if (canvas) {
@@ -16,13 +25,18 @@ if (canvas) {
       onFirstInteract: () => {
         orbitHint?.classList.add('is-hidden');
       },
+      onReady: dismissLoader,
       onContextLost: () => {
+        dismissLoader();
         if (fallback) fallback.hidden = false;
       },
     });
   } catch {
+    dismissLoader();
     if (fallback) fallback.hidden = false;
   }
+} else {
+  dismissLoader();
 }
 
 const brandBtn = document.getElementById('brand-home');

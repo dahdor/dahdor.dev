@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import { Vector3 } from 'three';
 
 import { evaluateRimDistance, sampleLandscapeHeight } from './terrain';
 
@@ -37,12 +37,12 @@ export function shortestArcAzimuth(currentAzimuth: number, targetAzimuth: number
  * keeping the near plane outside the sheer cliff perimeter and above the terrain surface.
  */
 export function resolveSafeCameraPosition(
-  lookTarget: THREE.Vector3,
+  lookTarget: Vector3,
   az: number,
   el: number,
   dist: number,
-  out: THREE.Vector3 = new THREE.Vector3(),
-): THREE.Vector3 {
+  out: Vector3 = new Vector3(),
+): Vector3 {
   const sinAz = Math.sin(az);
   const cosAz = Math.cos(az);
   const cosEl = Math.cos(el);

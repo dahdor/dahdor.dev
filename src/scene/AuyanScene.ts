@@ -1,4 +1,22 @@
-import * as THREE from 'three';
+import {
+  AdditiveBlending,
+  BackSide,
+  type BufferGeometry,
+  DoubleSide,
+  LessEqualDepth,
+  MathUtils,
+  Mesh,
+  NormalBlending,
+  NoToneMapping,
+  PerspectiveCamera,
+  Points,
+  Scene,
+  ShaderMaterial,
+  SphereGeometry,
+  SRGBColorSpace,
+  Vector3,
+  WebGLRenderer,
+} from 'three';
 
 import {
   HERO_ORBIT,
@@ -8,6 +26,7 @@ import {
   shortestArcAzimuth,
 } from './camera';
 import { allocateCrimsonPulseSlot, evaluatePulseUniforms, MAX_CONCURRENT_PULSES } from './pulse';
+import { AdaptiveDprController, type QualityProfile, selectQualityProfile } from './quality';
 import {
   BASIN_FRAG,
   BASIN_VERT,
@@ -39,23 +58,37 @@ import {
   WATERFALL_ANCHOR,
 } from './terrain';
 
-// Single-pass draw-call budget:
-// 1. Sky dome  2. Auyan-tepuy monolith  3. 360-deg Gran Sabana basin  4. LiDAR cloud
-// 5. Connected Salto Angel ribbon  6. Plunge mist wisps  7. Thermal air motes  8. 3D canyon mist veils
+// Single-pass draw-call budget (opaque terrain first for Early-Z sky rejection):
+// 0. Auyan-tepuy monolith  1. 360-deg Gran Sabana basin  2. Sky dome (far plane, LEQUAL)
+// 3. LiDAR cloud  4. Connected Salto Angel ribbon  5. Plunge mist wisps
+// 6. Thermal air motes  7. 3D canyon mist veils
 export const DRAW_CALL_COUNT = 8;
 
 export interface AuyanSceneOptions {
   onFirstInteract?: () => void;
+  onReady?: () => void;
   onContextLost?: () => void;
+}
+
+function probeRendererName(gl: WebGL2RenderingContext): string {
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  if (dbg) {
+    const unmasked: unknown = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL);
+    if (typeof unmasked === 'string') return unmasked;
+  }
+  const fallback: unknown = gl.getParameter(gl.RENDERER);
+  return typeof fallback === 'string' ? fallback : '';
 }
 
 export class AuyanScene {
   private readonly canvas: HTMLCanvasElement;
-  private readonly renderer: THREE.WebGLRenderer;
-  private readonly scene: THREE.Scene;
-  private readonly camera: THREE.PerspectiveCamera;
-  private readonly sunDir: THREE.Vector3;
-  private readonly lookTarget: THREE.Vector3;
+  private readonly renderer: WebGLRenderer;
+  private readonly scene: Scene;
+  private readonly camera: PerspectiveCamera;
+  private readonly sunDir: Vector3;
+  private readonly lookTarget: Vector3;
+  private readonly quality: QualityProfile;
+  private readonly dprController: AdaptiveDprController;
 
   private readonly pixelRatioUniform = { value: 1 };
   private readonly datumYUniform = { value: 14.0 };
@@ -64,17 +97,19 @@ export class AuyanScene {
   private readonly pulseStrsUniform = { value: new Float32Array(MAX_CONCURRENT_PULSES) };
   private readonly uniformsToTick: Array<{ uTime: { value: number } }> = [];
   private readonly disposables: Array<{ dispose(): void }> = [];
-  private readonly safeCameraPos = new THREE.Vector3();
+  private readonly safeCameraPos = new Vector3();
   private readonly onFirstInteract?: () => void;
+  private readonly onReady?: () => void;
   private readonly onContextLost?: () => void;
 
   private rafId = 0;
-  private startTime = performance.now();
-  private lastFrameMs = this.startTime;
+  private elapsedSec = 0;
+  private lastFrameMs = performance.now();
   private readonly pulseStartsSec: number[] = [0.25, -100, -100, -100, -100, -100];
   private lastPulseFiredSec = 0.25;
   private disposed = false;
   private hasInteracted = false;
+  private hasPaintedFirstFrame = false;
 
   private desired: OrbitTarget = { ...HERO_ORBIT };
   private current: OrbitTarget = { ...HERO_ORBIT };
@@ -92,6 +127,7 @@ export class AuyanScene {
   constructor(canvas: HTMLCanvasElement, options?: AuyanSceneOptions) {
     this.canvas = canvas;
     this.onFirstInteract = options?.onFirstInteract;
+    this.onReady = options?.onReady;
     this.onContextLost = options?.onContextLost;
 
     const gl = canvas.getContext('webgl2', {
@@ -103,35 +139,42 @@ export class AuyanScene {
       throw new Error('WebGL2 context unavailable');
     }
 
-    this.renderer = new THREE.WebGLRenderer({
+    const nav = navigator as Navigator & { deviceMemory?: number };
+    this.quality = selectQualityProfile({
+      rendererName: probeRendererName(gl),
+      viewportWidth: window.innerWidth,
+      hardwareConcurrency: navigator.hardwareConcurrency,
+      deviceMemory: nav.deviceMemory,
+    });
+    this.dprController = new AdaptiveDprController(this.quality.minDpr / this.quality.maxDpr);
+
+    this.renderer = new WebGLRenderer({
       canvas,
       context: gl,
       antialias: true,
       powerPreference: 'high-performance',
     });
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    this.pixelRatioUniform.value = dpr;
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    this.applyRendererDpr();
     this.renderer.setClearColor(0x0a0d16, 1);
-    this.renderer.toneMapping = THREE.NoToneMapping;
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = NoToneMapping;
+    this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.autoClear = true;
 
-    this.scene = new THREE.Scene();
+    this.scene = new Scene();
 
     const w = window.innerWidth;
     const h = Math.max(window.innerHeight, 1);
     const initFov = w < 640 ? 48 : 37;
-    this.camera = new THREE.PerspectiveCamera(initFov, w / h, 0.5, 420);
+    this.camera = new PerspectiveCamera(initFov, w / h, 0.5, 420);
 
-    this.sunDir = new THREE.Vector3(0.86, 0.22, 0.46).normalize();
-    this.lookTarget = new THREE.Vector3(w < 640 ? 2.4 : 0.6, 10.6, -7.8);
+    this.sunDir = new Vector3(0.86, 0.22, 0.46).normalize();
+    this.lookTarget = new Vector3(w < 640 ? 2.4 : 0.6, 10.6, -7.8);
 
-    this.buildSky();
-    this.buildMonolithTepuy();
+    // Opaque terrain renders first so GPU Early-Z discards occluded sky pixels.
+    const tepuyGeo = this.buildMonolithTepuy();
     this.buildHorizonBasinMesh();
-    this.buildLidarPointCloud();
+    this.buildSky();
+    this.buildLidarPointCloud(tepuyGeo);
     this.buildConnectedSaltoAngelRibbon();
     this.buildSaltoAngelMist();
     this.buildThermalMotesLayer();
@@ -139,6 +182,8 @@ export class AuyanScene {
 
     this.bindEvents();
     this.updateCamera(0, 1 / 60);
+    this.updateDatumUniforms(0);
+    this.lastFrameMs = performance.now();
     this.tick();
   }
 
@@ -148,9 +193,20 @@ export class AuyanScene {
     this.triggerCrimsonPulse();
   }
 
+  private applyRendererDpr(): void {
+    const baseDpr = Math.min(window.devicePixelRatio || 1, this.quality.maxDpr);
+    const effectiveDpr = Math.max(this.quality.minDpr, baseDpr * this.dprController.getScale());
+    this.pixelRatioUniform.value = effectiveDpr;
+    this.renderer.setPixelRatio(effectiveDpr);
+    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+  }
+
   private triggerCrimsonPulse(): void {
-    const nowSec = (performance.now() - this.startTime) * 0.001;
-    const res = allocateCrimsonPulseSlot(this.pulseStartsSec, nowSec, this.lastPulseFiredSec);
+    const res = allocateCrimsonPulseSlot(
+      this.pulseStartsSec,
+      this.elapsedSec,
+      this.lastPulseFiredSec,
+    );
     this.lastPulseFiredSec = res.lastFiredSec;
   }
 
@@ -161,30 +217,8 @@ export class AuyanScene {
     }
   }
 
-  private buildSky(): void {
-    const geo = new THREE.SphereGeometry(240, 48, 32);
-    const uniforms = {
-      uSunDir: { value: this.sunDir },
-      uTime: { value: 0 },
-    };
-    const mat = new THREE.ShaderMaterial({
-      vertexShader: SKY_VERT,
-      fragmentShader: SKY_FRAG,
-      uniforms,
-      side: THREE.BackSide,
-      depthWrite: false,
-    });
-    this.uniformsToTick.push(uniforms);
-    this.disposables.push(geo, mat);
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.renderOrder = 0;
-    mesh.frustumCulled = false;
-    this.scene.add(mesh);
-  }
-
-  private buildMonolithTepuy(): void {
-    const isMobile = window.innerWidth < 768;
-    const geo = buildTepuyGeometry(isMobile ? 176 : 240, isMobile ? 148 : 200);
+  private buildMonolithTepuy(): BufferGeometry {
+    const geo = buildTepuyGeometry(this.quality.tepuySegX, this.quality.tepuySegZ);
     const uniforms = {
       uSunDir: { value: this.sunDir },
       uTime: { value: 0 },
@@ -193,22 +227,22 @@ export class AuyanScene {
       uPulseStrs: this.pulseStrsUniform,
       uPlungePos: { value: WATERFALL_ANCHOR.basePos },
     };
-    const mat = new THREE.ShaderMaterial({
+    const mat = new ShaderMaterial({
       vertexShader: TEPUY_VERT,
       fragmentShader: TEPUY_FRAG,
       uniforms,
     });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.renderOrder = 1;
+    const mesh = new Mesh(geo, mat);
+    mesh.renderOrder = 0;
     mesh.frustumCulled = false;
     this.uniformsToTick.push(uniforms);
     this.disposables.push(geo, mat);
     this.scene.add(mesh);
+    return geo;
   }
 
   private buildHorizonBasinMesh(): void {
-    const isMobile = window.innerWidth < 768;
-    const geo = buildHorizonBasin(isMobile ? 76 : 120, isMobile ? 224 : 320);
+    const geo = buildHorizonBasin(this.quality.basinRadial, this.quality.basinAngular);
     const uniforms = {
       uSunDir: { value: this.sunDir },
       uTime: { value: 0 },
@@ -216,22 +250,44 @@ export class AuyanScene {
       uPulseProgs: this.pulseProgsUniform,
       uPulseStrs: this.pulseStrsUniform,
     };
-    const mat = new THREE.ShaderMaterial({
+    const mat = new ShaderMaterial({
       vertexShader: BASIN_VERT,
       fragmentShader: BASIN_FRAG,
       uniforms,
     });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.renderOrder = 2;
+    const mesh = new Mesh(geo, mat);
+    mesh.renderOrder = 1;
     mesh.frustumCulled = false;
     this.uniformsToTick.push(uniforms);
     this.disposables.push(geo, mat);
     this.scene.add(mesh);
   }
 
-  private buildLidarPointCloud(): void {
-    const isMobile = window.innerWidth < 768;
-    const geo = buildLidarCloud(isMobile ? 8400 : 12000, this.sunDir);
+  private buildSky(): void {
+    const geo = new SphereGeometry(1, 32, 20);
+    const uniforms = {
+      uSunDir: { value: this.sunDir },
+      uTime: { value: 0 },
+    };
+    const mat = new ShaderMaterial({
+      vertexShader: SKY_VERT,
+      fragmentShader: SKY_FRAG,
+      uniforms,
+      side: BackSide,
+      depthTest: true,
+      depthFunc: LessEqualDepth,
+      depthWrite: false,
+    });
+    this.uniformsToTick.push(uniforms);
+    this.disposables.push(geo, mat);
+    const mesh = new Mesh(geo, mat);
+    mesh.renderOrder = 2;
+    mesh.frustumCulled = false;
+    this.scene.add(mesh);
+  }
+
+  private buildLidarPointCloud(tepuyGeo: BufferGeometry): void {
+    const geo = buildLidarCloud(this.quality.lidarPoints, this.sunDir, tepuyGeo);
     const uniforms = {
       uTime: { value: 0 },
       uPixelRatio: this.pixelRatioUniform,
@@ -239,16 +295,16 @@ export class AuyanScene {
       uPulseYs: this.pulseYsUniform,
       uPulseStrs: this.pulseStrsUniform,
     };
-    const mat = new THREE.ShaderMaterial({
+    const mat = new ShaderMaterial({
       vertexShader: LIDAR_VERT,
       fragmentShader: LIDAR_FRAG,
       uniforms,
       transparent: true,
       depthTest: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: AdditiveBlending,
     });
-    const points = new THREE.Points(geo, mat);
+    const points = new Points(geo, mat);
     points.renderOrder = 3;
     points.frustumCulled = false;
     this.uniformsToTick.push(uniforms);
@@ -257,23 +313,23 @@ export class AuyanScene {
   }
 
   private buildConnectedSaltoAngelRibbon(): void {
-    const geo = buildConnectedWaterfallRibbon(28, 52);
+    const geo = buildConnectedWaterfallRibbon(24, 44);
     const uniforms = {
       uTime: { value: 0 },
       uDatumY: this.datumYUniform,
       uPulseYs: this.pulseYsUniform,
       uPulseStrs: this.pulseStrsUniform,
     };
-    const mat = new THREE.ShaderMaterial({
+    const mat = new ShaderMaterial({
       vertexShader: WATERFALL_RIBBON_VERT,
       fragmentShader: WATERFALL_RIBBON_FRAG,
       uniforms,
       transparent: true,
       depthTest: true,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      side: DoubleSide,
     });
-    const mesh = new THREE.Mesh(geo, mat);
+    const mesh = new Mesh(geo, mat);
     mesh.renderOrder = 4;
     mesh.frustumCulled = false;
     this.uniformsToTick.push(uniforms);
@@ -282,7 +338,7 @@ export class AuyanScene {
   }
 
   private buildSaltoAngelMist(): void {
-    const geo = buildWaterfallParticles(520);
+    const geo = buildWaterfallParticles(this.quality.fallsPoints);
     const uniforms = {
       uTime: { value: 0 },
       uLipPos: { value: WATERFALL_ANCHOR.lip },
@@ -292,16 +348,16 @@ export class AuyanScene {
       uDropHeight: { value: WATERFALL_ANCHOR.dropHeight },
       uPixelRatio: this.pixelRatioUniform,
     };
-    const mat = new THREE.ShaderMaterial({
+    const mat = new ShaderMaterial({
       vertexShader: FALLS_VERT,
       fragmentShader: FALLS_FRAG,
       uniforms,
       transparent: true,
       depthTest: true,
       depthWrite: false,
-      blending: THREE.NormalBlending,
+      blending: NormalBlending,
     });
-    const points = new THREE.Points(geo, mat);
+    const points = new Points(geo, mat);
     points.renderOrder = 5;
     points.frustumCulled = false;
     this.uniformsToTick.push(uniforms);
@@ -310,23 +366,22 @@ export class AuyanScene {
   }
 
   private buildThermalMotesLayer(): void {
-    const isMobile = window.innerWidth < 768;
-    const geo = buildThermalMotes(isMobile ? 260 : 420);
+    const geo = buildThermalMotes(this.quality.motePoints);
     const uniforms = {
       uTime: { value: 0 },
       uPixelRatio: this.pixelRatioUniform,
       uSunDir: { value: this.sunDir },
     };
-    const mat = new THREE.ShaderMaterial({
+    const mat = new ShaderMaterial({
       vertexShader: MOTES_VERT,
       fragmentShader: MOTES_FRAG,
       uniforms,
       transparent: true,
       depthTest: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: AdditiveBlending,
     });
-    const points = new THREE.Points(geo, mat);
+    const points = new Points(geo, mat);
     points.renderOrder = 6;
     points.frustumCulled = false;
     this.uniformsToTick.push(uniforms);
@@ -340,17 +395,17 @@ export class AuyanScene {
       uTime: { value: 0 },
       uSunDir: { value: this.sunDir },
     };
-    const mat = new THREE.ShaderMaterial({
+    const mat = new ShaderMaterial({
       vertexShader: MIST_VEIL_VERT,
       fragmentShader: MIST_VEIL_FRAG,
       uniforms,
       transparent: true,
       depthTest: true,
       depthWrite: false,
-      side: THREE.DoubleSide,
-      blending: THREE.NormalBlending,
+      side: DoubleSide,
+      blending: NormalBlending,
     });
-    const mist = new THREE.Mesh(geo, mat);
+    const mist = new Mesh(geo, mat);
     mist.renderOrder = 7;
     mist.frustumCulled = false;
     this.uniformsToTick.push(uniforms);
@@ -363,6 +418,7 @@ export class AuyanScene {
     window.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerEnd);
     window.addEventListener('pointercancel', this.handlePointerEnd);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
     this.canvas.addEventListener('lostpointercapture', this.handleLostPointerCapture);
     this.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
@@ -372,16 +428,23 @@ export class AuyanScene {
   private readonly handleResize = (): void => {
     const w = window.innerWidth;
     const h = Math.max(window.innerHeight, 1);
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
 
     this.camera.aspect = w / h;
     this.camera.fov = w < 640 ? 48 : 37;
     this.camera.updateProjectionMatrix();
     this.lookTarget.x = w < 640 ? 2.4 : 0.6;
+    this.applyRendererDpr();
+  };
 
-    this.pixelRatioUniform.value = dpr;
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.setSize(w, h, false);
+  private readonly handleVisibilityChange = (): void => {
+    if (this.disposed) return;
+    if (document.hidden) {
+      window.cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    } else if (this.rafId === 0) {
+      this.lastFrameMs = performance.now();
+      this.tick();
+    }
   };
 
   private resetDragState(): void {
@@ -433,7 +496,7 @@ export class AuyanScene {
 
     // Direct manipulation (phone-scroll polarity) across unclamped 360-degree azimuth.
     this.desired.azimuth -= dx * 0.0042;
-    this.desired.elevation = THREE.MathUtils.clamp(
+    this.desired.elevation = MathUtils.clamp(
       this.desired.elevation + dy * 0.0032,
       ORBIT_BOUNDS.minElevation,
       ORBIT_BOUNDS.maxElevation,
@@ -463,7 +526,7 @@ export class AuyanScene {
         : e.deltaMode === WheelEvent.DOM_DELTA_PAGE
           ? 100
           : 1;
-    this.desired.distance = THREE.MathUtils.clamp(
+    this.desired.distance = MathUtils.clamp(
       this.desired.distance + e.deltaY * scale * 0.022,
       ORBIT_BOUNDS.minDistance,
       ORBIT_BOUNDS.maxDistance,
@@ -478,9 +541,9 @@ export class AuyanScene {
   };
 
   private updateDatumUniforms(elapsedSec: number): void {
-    const cursorElev = THREE.MathUtils.clamp(12.8 - this.dampedPointerY * 8.6, 2.8, 22.8);
+    const cursorElev = MathUtils.clamp(12.8 - this.dampedPointerY * 8.6, 2.8, 22.8);
     const breath = Math.sin(elapsedSec * 0.34) * 1.15;
-    this.datumYUniform.value = THREE.MathUtils.clamp(cursorElev + breath, 2.2, 23.2);
+    this.datumYUniform.value = MathUtils.clamp(cursorElev + breath, 2.2, 23.2);
 
     evaluatePulseUniforms(this.pulseStartsSec, elapsedSec, {
       ys: this.pulseYsUniform.value,
@@ -490,7 +553,6 @@ export class AuyanScene {
   }
 
   private updateCamera(elapsedSec: number, dtSec: number): void {
-    // Frame-rate-independent exponential damping (matches 0.075 / 0.045 per-frame feel at 60Hz).
     const orbitAlpha = 1.0 - Math.exp(-4.7 * dtSec);
     const pointerAlpha = 1.0 - Math.exp(-2.8 * dtSec);
     this.current.azimuth += (this.desired.azimuth - this.current.azimuth) * orbitAlpha;
@@ -504,7 +566,7 @@ export class AuyanScene {
     const breatheEl = Math.cos(elapsedSec * 0.11) * 0.005;
 
     const az = this.current.azimuth + breatheAz + this.dampedPointerX * 0.04;
-    const el = THREE.MathUtils.clamp(
+    const el = MathUtils.clamp(
       this.current.elevation + breatheEl - this.dampedPointerY * 0.02,
       ORBIT_BOUNDS.minElevation,
       ORBIT_BOUNDS.maxRenderElevation,
@@ -515,32 +577,44 @@ export class AuyanScene {
   }
 
   private readonly tick = (): void => {
-    if (this.disposed) return;
+    if (this.disposed || document.hidden) return;
     this.rafId = window.requestAnimationFrame(this.tick);
 
     const nowMs = performance.now();
-    const dtSec = Math.min(Math.max((nowMs - this.lastFrameMs) * 0.001, 0.001), 0.1);
+    const rawDtMs = Math.max(nowMs - this.lastFrameMs, 0.5);
     this.lastFrameMs = nowMs;
+    const dtSec = Math.min(rawDtMs * 0.001, 0.1);
+    this.elapsedSec += dtSec;
 
-    const elapsed = (nowMs - this.startTime) * 0.001;
-    for (const u of this.uniformsToTick) {
-      u.uTime.value = elapsed;
+    if (this.hasPaintedFirstFrame && this.dprController.recordFrame(rawDtMs, this.elapsedSec)) {
+      this.applyRendererDpr();
     }
 
-    this.updateCamera(elapsed, dtSec);
-    this.updateDatumUniforms(elapsed);
+    for (const u of this.uniformsToTick) {
+      u.uTime.value = this.elapsedSec;
+    }
+
+    this.updateCamera(this.elapsedSec, dtSec);
+    this.updateDatumUniforms(this.elapsedSec);
     this.renderer.render(this.scene, this.camera);
+
+    if (!this.hasPaintedFirstFrame) {
+      this.hasPaintedFirstFrame = true;
+      this.onReady?.();
+    }
   };
 
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     window.cancelAnimationFrame(this.rafId);
+    this.rafId = 0;
     this.resetDragState();
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('pointermove', this.handlePointerMove);
     window.removeEventListener('pointerup', this.handlePointerEnd);
     window.removeEventListener('pointercancel', this.handlePointerEnd);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
     this.canvas.removeEventListener('lostpointercapture', this.handleLostPointerCapture);
     this.canvas.removeEventListener('wheel', this.handleWheel);

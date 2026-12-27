@@ -2,7 +2,7 @@
 
 ## Rendering (ANGLE D3D11 / WebGL2)
 
-- Keep rendering single-pass forward within 8 draw calls and `dpr <= 1.5` (skip depth prepass to stay within the ANGLE D3D11 frame budget).
+- Keep rendering single-pass forward within 8 draw calls and `dpr <= 1.5` (render opaque terrain before the far-plane `LEQUAL` sky dome so hardware Early-Z discards occluded sky pixels).
 - Write GLSL helpers with single-return flow, clamped `exp()` arguments, non-negative `pow()` bases, zero-guarded `atan(y, x)`, and flat 1-octave `vnoise1` calls in fragment shaders.
 - Tone-map explicitly in shaders (`renderer.toneMapping = THREE.NoToneMapping`): opaque layers (`SKY_FRAG`, `TEPUY_FRAG`, `BASIN_FRAG`) end with `acesFilm` -> `linearToSrgb` -> post-sRGB `ignDither`; transparent layers stop at `linearToSrgb`.
 - Keep the animation loop running under `prefers-reduced-motion: reduce`; motion stays calm by default.

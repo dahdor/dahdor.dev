@@ -28,8 +28,123 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <!-- Critical inline styles paint the loading veil on byte 1 with zero FOUC -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #0e0e10;
+      }
+      .app-loader {
+        position: fixed;
+        inset: 0;
+        z-index: 50;
+        display: grid;
+        place-items: center;
+        background:
+          radial-gradient(62% 48% at 50% 48%, rgba(200, 16, 46, 0.08) 0%, rgba(14, 14, 16, 0) 70%),
+          #0e0e10;
+        opacity: 1;
+        transition:
+          opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+          transform 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .app-loader.is-ready {
+        opacity: 0;
+        transform: scale(1.018);
+        pointer-events: none;
+      }
+      .loader-inner {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 18px;
+      }
+      .loader-mark {
+        width: 56px;
+        height: 36px;
+        opacity: 0.94;
+        animation: loader-breathe 2.2s ease-in-out infinite;
+      }
+      .loader-bar {
+        position: relative;
+        width: 112px;
+        height: 1.5px;
+        border-radius: 999px;
+        background: rgba(244, 242, 238, 0.12);
+        overflow: hidden;
+      }
+      .loader-bar::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        width: 44%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, rgba(200, 16, 46, 0) 0%, #c8102e 55%, #f4f2ee 100%);
+        animation: loader-sweep 1.25s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+      }
+      @keyframes loader-breathe {
+        0%,
+        100% {
+          opacity: 0.78;
+        }
+        50% {
+          opacity: 1;
+        }
+      }
+      @keyframes loader-sweep {
+        0% {
+          transform: translateX(-110%);
+        }
+        100% {
+          transform: translateX(250%);
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="app-loader" class="app-loader" role="status" aria-label="Loading">
+      <div class="loader-inner">
+        <svg class="loader-mark" viewBox="0 0 264 154" fill="none" aria-hidden="true">
+          <defs>
+            <clipPath id="ld-top">
+              <path d="M 0,0 L 264,0 L 264,71.3 Q 132,90.8 0,98.3 Z" />
+            </clipPath>
+            <clipPath id="ld-bot">
+              <path d="M 0,105.0 Q 132,99.0 264,81.0 L 264,154 L 0,154 Z" />
+            </clipPath>
+          </defs>
+          <g clip-path="url(#ld-top)" fill="#F4F2EE">
+            <path
+              d="M46.47 137.0Q36.8 137.0 29.27 132.4Q21.73 127.8 17.5 119.55Q13.27 111.3 13.27 100.38Q13.27 89.45 17.5 81.28Q21.73 73.1 29.32 68.5Q36.9 63.9 46.57 63.9Q53.6 63.9 59.35 66.8Q65.1 69.7 69.03 74.98L69.03 25.0L88.8 25.0L88.8 135.0L70.03 135.0L70.03 125.13Q66.2 130.6 60.2 133.8Q54.2 137.0 46.47 137.0ZM51.67 119.6Q59.35 119.6 64.18 114.48Q69.0 109.35 69.0 100.38Q69.0 91.4 64.18 86.25Q59.35 81.1 51.67 81.1Q44.0 81.1 39.2 86.25Q34.4 91.4 34.4 100.38Q34.4 109.35 39.2 114.48Q44.0 119.6 51.67 119.6Z"
+            />
+            <path
+              d="M135.67 137.0Q126.0 137.0 118.47 132.4Q110.93 127.8 106.7 119.55Q102.47 111.3 102.47 100.38Q102.47 89.45 106.7 81.28Q110.93 73.1 118.52 68.5Q126.1 63.9 135.77 63.9Q142.8 63.9 148.55 66.8Q154.3 69.7 158.23 74.98L158.23 25.0L178.0 25.0L178.0 135.0L159.23 135.0L159.23 125.13Q155.4 130.6 149.4 133.8Q143.4 137.0 135.67 137.0ZM140.87 119.6Q148.55 119.6 153.38 114.48Q158.2 109.35 158.2 100.38Q158.2 91.4 153.38 86.25Q148.55 81.1 140.87 81.1Q133.2 81.1 128.4 86.25Q123.6 91.4 123.6 100.38Q123.6 109.35 128.4 114.48Q133.2 119.6 140.87 119.6Z"
+            />
+            <path
+              d="M196.4 135.0L196.4 65.8L215.23 65.8L215.23 78.7Q218.23 72.1 223.85 68.38Q229.47 64.65 236.73 64.65Q239.3 64.65 241.55 65.05L241.55 84.55Q239.0 83.75 234.85 83.75Q226.4 83.75 221.3 88.65Q216.2 93.55 216.2 103.5L216.2 135.0Z"
+            />
+          </g>
+          <g clip-path="url(#ld-bot)" fill="#F4F2EE">
+            <path
+              d="M46.47 137.0Q36.8 137.0 29.27 132.4Q21.73 127.8 17.5 119.55Q13.27 111.3 13.27 100.38Q13.27 89.45 17.5 81.28Q21.73 73.1 29.32 68.5Q36.9 63.9 46.57 63.9Q53.6 63.9 59.35 66.8Q65.1 69.7 69.03 74.98L69.03 25.0L88.8 25.0L88.8 135.0L70.03 135.0L70.03 125.13Q66.2 130.6 60.2 133.8Q54.2 137.0 46.47 137.0ZM51.67 119.6Q59.35 119.6 64.18 114.48Q69.0 109.35 69.0 100.38Q69.0 91.4 64.18 86.25Q59.35 81.1 51.67 81.1Q44.0 81.1 39.2 86.25Q34.4 91.4 34.4 100.38Q34.4 109.35 39.2 114.48Q44.0 119.6 51.67 119.6Z"
+            />
+            <path
+              d="M135.67 137.0Q126.0 137.0 118.47 132.4Q110.93 127.8 106.7 119.55Q102.47 111.3 102.47 100.38Q102.47 89.45 106.7 81.28Q110.93 73.1 118.52 68.5Q126.1 63.9 135.77 63.9Q142.8 63.9 148.55 66.8Q154.3 69.7 158.23 74.98L158.23 25.0L178.0 25.0L178.0 135.0L159.23 135.0L159.23 125.13Q155.4 130.6 149.4 133.8Q143.4 137.0 135.67 137.0ZM140.87 119.6Q148.55 119.6 153.38 114.48Q158.2 109.35 158.2 100.38Q158.2 91.4 153.38 86.25Q148.55 81.1 140.87 81.1Q133.2 81.1 128.4 86.25Q123.6 91.4 123.6 100.38Q123.6 109.35 128.4 114.48Q133.2 119.6 140.87 119.6Z"
+            />
+            <path
+              d="M196.4 135.0L196.4 65.8L215.23 65.8L215.23 78.7Q218.23 72.1 223.85 68.38Q229.47 64.65 236.73 64.65Q239.3 64.65 241.55 65.05L241.55 84.55Q239.0 83.75 234.85 83.75Q226.4 83.75 221.3 88.65Q216.2 93.55 216.2 103.5L216.2 135.0Z"
+            />
+          </g>
+          <path
+            d="M 8.00,103.43 Q 120.00,96.76 232.00,81.45 L 254.00,73.80 L 232.00,85.69 Q 120.00,99.73 8.00,105.13 Z"
+            fill="#C8102E"
+          />
+        </svg>
+        <div class="loader-bar" aria-hidden="true"></div>
+      </div>
+    </div>
+
     <canvas
       id="scene-canvas"
       aria-label="Interactive 3D view of Auyán-tepuy and Salto Ángel at dawn"

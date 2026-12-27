@@ -4,8 +4,10 @@ export const SKY_VERT = /* glsl */ `
 varying vec3 vWorldDir;
 void main() {
   vWorldDir = normalize(position);
-  vec4 wp = modelMatrix * vec4(position, 1.0);
-  gl_Position = projectionMatrix * viewMatrix * wp;
+  // Anchor dome to camera and project onto exact far plane (z = w) so Early-Z skips occluded terrain pixels.
+  vec4 wp = vec4(position + cameraPosition, 1.0);
+  vec4 clip = projectionMatrix * viewMatrix * wp;
+  gl_Position = clip.xyww;
 }
 `;
 
@@ -286,8 +288,10 @@ void main() {
   float pulseTrailSum = 0.0;
   float pulseHairSum = 0.0;
   for (int i = 0; i < 6; i++) {
-    pulseTrailSum += evalPulseTrail(vWorldPos.y, uPulseYs[i], uPulseStrs[i]);
-    pulseHairSum += evalPulseHairline(vWorldPos.y, uPulseYs[i], uPulseStrs[i], cursorFw);
+    if (uPulseStrs[i] > 0.001) {
+      pulseTrailSum += evalPulseTrail(vWorldPos.y, uPulseYs[i], uPulseStrs[i]);
+      pulseHairSum += evalPulseHairline(vWorldPos.y, uPulseYs[i], uPulseStrs[i], cursorFw);
+    }
   }
   float pulseTrail = clamp(pulseTrailSum, 0.0, 1.35);
   float pulseHairline = clamp(pulseHairSum, 0.0, 1.35);
@@ -408,7 +412,9 @@ void main() {
 
   float rippleSum = 0.0;
   for (int i = 0; i < 6; i++) {
-    rippleSum += evalRipple(r, uPulseProgs[i], uPulseStrs[i]);
+    if (uPulseStrs[i] > 0.001) {
+      rippleSum += evalRipple(r, uPulseProgs[i], uPulseStrs[i]);
+    }
   }
   float rippleBand = clamp(rippleSum, 0.0, 1.35) * (1.0 - smoothstep(155.0, 190.0, r));
   vec3 crimsonRipple = vec3(1.12, 0.022, 0.055) * rippleBand * (0.10 + 0.92 * max(minorLine * minorDistFade, majorLine));
