@@ -1,24 +1,32 @@
 import * as THREE from 'three';
 import {
+  HERO_ORBIT,
+  ORBIT_BOUNDS,
+  type OrbitTarget,
+  resolveSafeCameraPosition,
+  shortestArcAzimuth,
+} from './camera';
+import { allocateCrimsonPulseSlot, evaluatePulseUniforms, MAX_CONCURRENT_PULSES } from './pulse';
+import {
   BASIN_FRAG,
   BASIN_VERT,
-  FALLS_FRAG,
-  FALLS_VERT,
-  LIDAR_FRAG,
-  LIDAR_VERT,
   MIST_VEIL_FRAG,
   MIST_VEIL_VERT,
-  MOTES_FRAG,
-  MOTES_VERT,
   SKY_FRAG,
   SKY_VERT,
   TEPUY_FRAG,
   TEPUY_VERT,
+} from './shaders/environment';
+import {
+  FALLS_FRAG,
+  FALLS_VERT,
+  LIDAR_FRAG,
+  LIDAR_VERT,
+  MOTES_FRAG,
+  MOTES_VERT,
   WATERFALL_RIBBON_FRAG,
   WATERFALL_RIBBON_VERT,
-  WIND_STREAM_FRAG,
-  WIND_STREAM_VERT,
-} from './shaders';
+} from './shaders/particles';
 import {
   buildConnectedWaterfallRibbon,
   buildHorizonBasin,
@@ -27,112 +35,16 @@ import {
   buildTepuyGeometry,
   buildThermalMotes,
   buildWaterfallParticles,
-  buildWindStreamlines,
-  evaluateRimDistance,
-  sampleLandscapeHeight,
   WATERFALL_ANCHOR,
-} from './terrainGen';
+} from './terrain';
 
-export interface OrbitTarget {
-  azimuth: number;
-  elevation: number;
-  distance: number;
-}
-
-// Heroic 3/4 oblique composition of the asymmetric Auyan-tepuy Topographic Monument:
-// Sweeping sunlit eastern corner prow dropping into burnt-amber dawn sky & distant Gran Sabana tepuy,
-// with the summit stream & silky Salto Angel pouring directly over the physical stone brink.
-export const HERO_ORBIT: OrbitTarget = {
-  azimuth: -0.22,
-  elevation: 0.175,
-  distance: 64.5,
-};
-
-// Strict single-pass draw-call budget (<= 8 Pure Atmospheric, <= 9 Living Instrument):
-// 1. Sky dome  2. Asymmetric contour tepuy  3. 360-deg horizon basin (living dawn light + Rio Churun)
-// 4. LiDAR cloud  5. Connected summit-river & Salto Angel silk veil  6. Subtle plunge mist wisps
-// 7. Thermal updraft air motes  8. 3D orographic canyon mist veils  [9. Aerodynamic wind streamlines]
+// Single-pass draw-call budget:
+// 1. Sky dome  2. Auyan-tepuy monolith  3. 360-deg Gran Sabana basin  4. LiDAR cloud
+// 5. Connected Salto Angel ribbon  6. Plunge mist wisps  7. Thermal air motes  8. 3D canyon mist veils
 export const DRAW_CALL_COUNT = 8;
 
 export interface AuyanSceneOptions {
   onFirstInteract?: () => void;
-  livingInstrument?: boolean;
-}
-
-export const PULSE_DURATION_SEC = 2.4;
-export const PULSE_COOLDOWN_SEC = 0.42;
-export const MAX_CONCURRENT_PULSES = 6;
-
-/**
- * Allocates a free (finished) wave slot for a new Lacquer Crimson pulse.
- * Guarantees an in-flight wave is NEVER overwritten or vanished mid-ascent, even when mashing Space/click!
- */
-export function allocateCrimsonPulseSlot(
-  slots: number[],
-  nowSec: number,
-  lastFiredSec: number,
-): { fired: boolean; lastFiredSec: number } {
-  if (nowSec - lastFiredSec < PULSE_COOLDOWN_SEC) {
-    return { fired: false, lastFiredSec };
-  }
-  for (let i = 0; i < slots.length; i++) {
-    const age = nowSec - slots[i]!;
-    if (age < 0 || age > PULSE_DURATION_SEC) {
-      slots[i] = nowSec;
-      return { fired: true, lastFiredSec: nowSec };
-    }
-  }
-  // All slots currently gliding mid-flight: let them finish gracefully without killing any active wave
-  return { fired: false, lastFiredSec };
-}
-
-/**
- * Resolves a guaranteed collision-free 3D camera position for any (azimuth, elevation, distance)
- * so zooming and orbiting from ANY 360-degree angle can NEVER clip into the cliff walls, summit
- * plateau, or talus slopes.
- */
-export function resolveSafeCameraPosition(
-  lookTarget: THREE.Vector3,
-  az: number,
-  el: number,
-  dist: number,
-): THREE.Vector3 {
-  const sinAz = Math.sin(az);
-  const cosAz = Math.cos(az);
-  const cosEl = Math.cos(el);
-  const sinEl = Math.sin(el);
-
-  let effectiveDist = dist;
-  let cx = lookTarget.x + sinAz * cosEl * effectiveDist;
-  let cy = Math.max(4.4, lookTarget.y + sinEl * effectiveDist);
-  let cz = lookTarget.z + cosAz * cosEl * effectiveDist;
-
-  // If camera is below summit overhang height, push smoothly outside the sheer cliff perimeter (rimDist >= 6.2)
-  const cliffClearance = 6.2;
-  const summitClearHeight = 26.8;
-  if (cy < summitClearHeight) {
-    for (let step = 0; step < 28; step++) {
-      if (evaluateRimDistance(cx, cz) >= cliffClearance) break;
-      effectiveDist += 1.6;
-      cx = lookTarget.x + sinAz * cosEl * effectiveDist;
-      cy = Math.max(4.4, lookTarget.y + sinEl * effectiveDist);
-      cz = lookTarget.z + cosAz * cosEl * effectiveDist;
-      if (cy >= summitClearHeight) break;
-    }
-  }
-
-  // Enforce vertical clearance over a 5-point footprint around (cx, cz) so near-plane never kisses stone
-  const rFoot = 2.4;
-  const maxTerrainY = Math.max(
-    sampleLandscapeHeight(cx, cz).y,
-    sampleLandscapeHeight(cx + rFoot, cz).y,
-    sampleLandscapeHeight(cx - rFoot, cz).y,
-    sampleLandscapeHeight(cx, cz + rFoot).y,
-    sampleLandscapeHeight(cx, cz - rFoot).y,
-  );
-  cy = Math.max(cy, maxTerrainY + 3.8);
-
-  return new THREE.Vector3(cx, cy, cz);
 }
 
 export class AuyanScene {
@@ -153,7 +65,6 @@ export class AuyanScene {
 
   private rafId = 0;
   private startTime = performance.now();
-  // Pool of 6 independent Lacquer Crimson waves — live waves are NEVER evicted mid-flight!
   private readonly pulseStartsSec: number[] = [0.25, -100, -100, -100, -100, -100];
   private lastPulseFiredSec = 0.25;
   private disposed = false;
@@ -175,7 +86,6 @@ export class AuyanScene {
   constructor(canvas: HTMLCanvasElement, options?: AuyanSceneOptions) {
     this.canvas = canvas;
     this.onFirstInteract = options?.onFirstInteract;
-    const livingInstrument = options?.livingInstrument ?? false;
 
     const gl = canvas.getContext('webgl2', {
       antialias: true,
@@ -208,11 +118,9 @@ export class AuyanScene {
     const initFov = w < 640 ? 48 : 37;
     this.camera = new THREE.PerspectiveCamera(initFov, w / h, 0.5, 420);
 
-    // Warm Venezuelan golden dawn light breaking diagonally from east-northeast
     this.sunDir = new THREE.Vector3(0.86, 0.22, 0.46).normalize();
     this.lookTarget = new THREE.Vector3(w < 640 ? 2.4 : 0.6, 10.6, -7.8);
 
-    // Single-pass WebGL2 layers: 8 draw calls (Pure Atmospheric) or 9 (Living Instrument)
     this.buildSky();
     this.buildMonolithTepuy();
     this.buildHorizonBasinMesh();
@@ -221,9 +129,6 @@ export class AuyanScene {
     this.buildSaltoAngelMist();
     this.buildThermalMotesLayer();
     this.buildOrographicMistLayer();
-    if (livingInstrument) {
-      this.buildWindStreamlinesLayer();
-    }
 
     this.bindEvents();
     this.updateCamera(0);
@@ -231,11 +136,7 @@ export class AuyanScene {
   }
 
   public recenter(): void {
-    // Shortest-arc unwrap so recentering from any 360-degree angle glides cleanly home
-    const twoPi = Math.PI * 2;
-    const delta =
-      ((((this.current.azimuth - HERO_ORBIT.azimuth + Math.PI) % twoPi) + twoPi) % twoPi) - Math.PI;
-    this.current.azimuth = HERO_ORBIT.azimuth + delta;
+    this.current.azimuth = shortestArcAzimuth(this.current.azimuth, HERO_ORBIT.azimuth);
     this.desired = { ...HERO_ORBIT };
     this.triggerCrimsonPulse();
   }
@@ -442,32 +343,6 @@ export class AuyanScene {
     this.scene.add(mist);
   }
 
-  private buildWindStreamlinesLayer(): void {
-    const isMobile = window.innerWidth < 768;
-    const geo = buildWindStreamlines(isMobile ? 24 : 36);
-    const uniforms = {
-      uTime: { value: 0 },
-      uDatumY: this.datumYUniform,
-      uPulseYs: this.pulseYsUniform,
-      uPulseStrs: this.pulseStrsUniform,
-    };
-    const mat = new THREE.ShaderMaterial({
-      vertexShader: WIND_STREAM_VERT,
-      fragmentShader: WIND_STREAM_FRAG,
-      uniforms,
-      transparent: true,
-      depthTest: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-    });
-    const streams = new THREE.Mesh(geo, mat);
-    streams.renderOrder = 8;
-    streams.frustumCulled = false;
-    this.uniformsToTick.push(uniforms);
-    this.scene.add(streams);
-  }
-
   private bindEvents(): void {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('pointermove', this.handlePointerMove);
@@ -517,14 +392,12 @@ export class AuyanScene {
     this.lastClientY = e.clientY;
     this.dragTravelPx += Math.hypot(dx, dy);
 
-    // Natural phone-scroll drag on BOTH axes (full 360-degree azimuth orbit):
-    // drag right -> mountain moves right (camera orbits left: azimuth -= dx * 0.0042)
-    // drag down  -> mountain moves down  (camera tilts up:   elevation += dy * 0.0032)
+    // Direct manipulation (phone-scroll polarity) across unclamped 360-degree azimuth.
     this.desired.azimuth -= dx * 0.0042;
     this.desired.elevation = THREE.MathUtils.clamp(
       this.desired.elevation + dy * 0.0032,
-      -0.04,
-      0.58,
+      ORBIT_BOUNDS.minElevation,
+      ORBIT_BOUNDS.maxElevation,
     );
   };
 
@@ -543,39 +416,22 @@ export class AuyanScene {
     e.preventDefault();
     this.desired.distance = THREE.MathUtils.clamp(
       this.desired.distance + e.deltaY * 0.022,
-      36.0,
-      82.0,
+      ORBIT_BOUNDS.minDistance,
+      ORBIT_BOUNDS.maxDistance,
     );
     this.markInteracted();
   };
 
   private updateDatumUniforms(elapsedSec: number): void {
-    // Slow-breathing interactive Lacquer Crimson elevation datum responding subtly to cursor height
     const cursorElev = THREE.MathUtils.clamp(12.8 - this.dampedPointerY * 8.6, 2.8, 22.8);
     const breath = Math.sin(elapsedSec * 0.34) * 1.15;
     this.datumYUniform.value = THREE.MathUtils.clamp(cursorElev + breath, 2.2, 23.2);
 
-    // Evaluate all 6 concurrent Lacquer Crimson wave slots independently (live waves never vanish!)
-    const ys = this.pulseYsUniform.value;
-    const progs = this.pulseProgsUniform.value;
-    const strs = this.pulseStrsUniform.value;
-
-    for (let i = 0; i < MAX_CONCURRENT_PULSES; i++) {
-      const age = elapsedSec - this.pulseStartsSec[i]!;
-      if (age >= 0 && age <= PULSE_DURATION_SEC) {
-        const p = age / PULSE_DURATION_SEC;
-        const eased = 1.0 - Math.pow(1.0 - p, 2.2);
-        progs[i] = eased;
-        ys[i] = -0.5 + eased * 26.5;
-        const fadeIn = Math.min(1.0, p / 0.12);
-        const fadeOut = Math.min(1.0, (1.0 - p) / 0.28);
-        strs[i] = fadeIn * fadeOut;
-      } else {
-        ys[i] = -20;
-        progs[i] = 0;
-        strs[i] = 0;
-      }
-    }
+    evaluatePulseUniforms(this.pulseStartsSec, elapsedSec, {
+      ys: this.pulseYsUniform.value,
+      progs: this.pulseProgsUniform.value,
+      strs: this.pulseStrsUniform.value,
+    });
   }
 
   private updateCamera(elapsedSec: number): void {
@@ -593,12 +449,10 @@ export class AuyanScene {
     const az = this.current.azimuth + breatheAz + this.dampedPointerX * 0.04;
     const el = THREE.MathUtils.clamp(
       this.current.elevation + breatheEl - this.dampedPointerY * 0.02,
-      -0.04,
-      0.62,
+      ORBIT_BOUNDS.minElevation,
+      ORBIT_BOUNDS.maxRenderElevation,
     );
-    const dist = this.current.distance;
-
-    const safePos = resolveSafeCameraPosition(this.lookTarget, az, el, dist);
+    const safePos = resolveSafeCameraPosition(this.lookTarget, az, el, this.current.distance);
     this.camera.position.copy(safePos);
     this.camera.lookAt(this.lookTarget);
   }
@@ -614,8 +468,6 @@ export class AuyanScene {
 
     this.updateCamera(elapsed);
     this.updateDatumUniforms(elapsed);
-
-    // Single-pass WebGL2 render — zero depth prepass, 8 draw calls total
     this.renderer.render(this.scene, this.camera);
   };
 

@@ -1,5 +1,5 @@
-import './style.css';
-import { applyLang, detectInitialLang, saveLang, type Lang } from './i18n';
+import './styles/main.css';
+import { applyLang, detectInitialLang, type Lang, saveLang } from './i18n/copy';
 import { AuyanScene } from './scene/AuyanScene';
 
 let currentLang: Lang = detectInitialLang();
@@ -9,13 +9,10 @@ const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement | nu
 const fallback = document.getElementById('webgl-fallback');
 const orbitHint = document.getElementById('orbit-hint');
 
-const livingInstrument = new URLSearchParams(window.location.search).get('instrument') === '1';
-
 let scene: AuyanScene | null = null;
 if (canvas) {
   try {
     scene = new AuyanScene(canvas, {
-      livingInstrument,
       onFirstInteract: () => {
         orbitHint?.classList.add('is-hidden');
       },
@@ -25,7 +22,6 @@ if (canvas) {
   }
 }
 
-// Recenter view on brand click or Space bar (never scroll on Space)
 const brandBtn = document.getElementById('brand-home');
 brandBtn?.addEventListener('click', (e) => {
   scene?.recenter();
@@ -46,7 +42,6 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// Zero-friction language switcher
 const langBtn = document.getElementById('lang-toggle');
 langBtn?.addEventListener('click', (e) => {
   currentLang = currentLang === 'en' ? 'es' : 'en';
@@ -55,7 +50,6 @@ langBtn?.addEventListener('click', (e) => {
   if (e.detail > 0) (e.currentTarget as HTMLButtonElement).blur();
 });
 
-// Zero-layout-shift email copy with mailto fallback
 const emailBtn = document.getElementById('nav-email') as HTMLButtonElement | null;
 let copyTimer = 0;
 

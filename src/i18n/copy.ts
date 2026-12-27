@@ -42,23 +42,30 @@ export const COPY: Record<Lang, Copy> = {
 
 const STORAGE_KEY = 'dahdor-lang';
 
-export function detectInitialLang(): Lang {
-  try {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved === 'en' || saved === 'es') return saved;
-  } catch {
-    // Ignore restricted storage environments.
-  }
-
-  const langs = navigator.languages && navigator.languages.length > 0
-    ? navigator.languages
-    : [navigator.language || 'en'];
-
-  for (const tag of langs) {
-    if (tag.toLowerCase().startsWith('es')) return 'es';
-    if (tag.toLowerCase().startsWith('en')) return 'en';
+export function resolvePreferredLang(languages: readonly string[], saved?: string | null): Lang {
+  if (saved === 'en' || saved === 'es') return saved;
+  for (const tag of languages) {
+    const lower = tag.toLowerCase();
+    if (lower.startsWith('es')) return 'es';
+    if (lower.startsWith('en')) return 'en';
   }
   return 'en';
+}
+
+export function detectInitialLang(): Lang {
+  let saved: string | null = null;
+  try {
+    saved = window.localStorage.getItem(STORAGE_KEY);
+  } catch {
+    saved = null;
+  }
+
+  const langs =
+    navigator.languages && navigator.languages.length > 0
+      ? navigator.languages
+      : [navigator.language || 'en'];
+
+  return resolvePreferredLang(langs, saved);
 }
 
 export function saveLang(lang: Lang): void {
