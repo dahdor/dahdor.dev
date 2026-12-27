@@ -1,0 +1,19 @@
+{
+  "name": "dahdor.dev",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --hot scripts/dev.ts",
+    "build": "bun scripts/build.ts",
+    "preview": "bun scripts/preview.ts",
+    "verify": "bun fmt --check && bun lint --max-warnings=0 && bun check && bun test && bun run build"
+  },
+  "dependencies": {
+    "three": "^0.175.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/three": "^0.175.0"
+  }
+}
