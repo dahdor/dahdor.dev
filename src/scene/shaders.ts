@@ -312,14 +312,9 @@ void main() {
 
   vec3 color = body + contourGlow + plungeAccent + crimsonAccent;
 
-  // 4. Seamless transition into the 360-degree obsidian-indigo horizon basin
-  float radial = length(vWorldPos.xz - vec2(-2.0, -11.0));
-  float outerBlend = smoothstep(43.0, 56.0, radial);
-  vec3 basinCol = vec3(0.0088, 0.0108, 0.0182);
-  color = mix(color, basinCol, outerBlend * 0.85);
-
-  float distFog = 1.0 - exp(clamp(-max(camDist - 54.0, 0.0) * 0.0075, -20.0, 0.0));
-  color = mix(color, evalSkyHorizon(-V, L) * 0.38, clamp(distFog * 0.45, 0.0, 0.65));
+  // 4. Seamless atmospheric perspective matching BASIN_FRAG identically (zero circular plate seam!)
+  float distFog = 1.0 - exp(clamp(-max(camDist - 62.0, 0.0) * 0.0068, -20.0, 0.0));
+  color = mix(color, evalSkyHorizon(-V, L) * 0.45, clamp(distFog * 0.42, 0.0, 0.62));
 
   vec3 srgb = linearToSrgb(acesFilm(color));
   srgb += ignDither(gl_FragCoord.xy);
@@ -328,7 +323,7 @@ void main() {
 `;
 
 // ============================================================================
-// 3. 360-DEGREE HORIZON BASIN & GHOSTLY DISTANT GRAN SABANA TEPUYS
+// 3. CONTINUOUS 360-DEGREE GRAN SABANA TOPOGRAPHIC VALLEYS & 6 SISTER TEPUYS
 // ============================================================================
 export const BASIN_VERT = /* glsl */ `
 attribute vec2 aBasin; // x = radialDist, y = tepuyMask
@@ -360,14 +355,15 @@ varying vec2 vBasin;
 ${GLSL_COMMON}
 
 float evalRipple(float r, float prog, float str) {
-  float rippleR = 38.0 + prog * 115.0;
-  return exp(clamp(-abs(r - rippleR) * 0.14, -20.0, 0.0)) * str;
+  float rippleR = 38.0 + prog * 130.0;
+  return exp(clamp(-abs(r - rippleR) * 0.13, -20.0, 0.0)) * str;
 }
 
 void main() {
   vec3 N = normalize(vNormal);
   vec3 L = normalize(uSunDir);
   vec3 viewDir = normalize(vWorldPos - cameraPosition);
+  float camDist = length(cameraPosition - vWorldPos);
   float r = vBasin.x;
   float tepuyMask = vBasin.y;
 
@@ -375,67 +371,81 @@ void main() {
   vec2 sXZ = normalize(L.xz + vec2(0.0001));
   float azWarm = pow(max(dot(dXZ, sXZ), 0.0), 1.85);
 
-  // Dark obsidian-indigo basin floor matching the monolith outer skirt
-  vec3 basinBase = vec3(0.0088, 0.0108, 0.0182);
-  vec3 skyHorizonCol = evalSkyHorizon(viewDir, L);
+  float ndotl = max(dot(N, L), 0.0);
+  float slope = 1.0 - clamp(N.y, 0.0, 1.0);
+  float sunFace = clamp(smoothstep(-0.15, 0.65, dot(N, L)) * smoothstep(0.6, 8.5, vWorldPos.y + ndotl * 3.5), 0.0, 1.0);
 
-  // 1. Subtle receding concentric topographic contour rings across all 360 degrees
-  float minorR = r / 5.5;
-  float minorRing = 1.0 - smoothstep(0.0, 1.25, abs(fract(minorR - 0.5) - 0.5) / max(fwidth(minorR), 0.0001));
+  // 1. Sleek obsidian-indigo valley & sister-tepuy volume (matches Auyan-tepuy identically!)
+  vec3 valleyDark  = vec3(0.0088, 0.0110, 0.0185);
+  vec3 ridgeSlate  = vec3(0.0165, 0.0215, 0.0350);
+  vec3 ridgeWarm   = vec3(0.0440, 0.0255, 0.0185);
 
-  float majorR = r / 22.0;
-  float majorRing = 1.0 - smoothstep(0.0, 1.50, abs(fract(majorR - 0.5) - 0.5) / max(fwidth(majorR), 0.0001));
+  vec3 body = mix(valleyDark, ridgeSlate, clamp(smoothstep(1.0, 8.0, vWorldPos.y) * 0.55 + slope * 0.45, 0.0, 1.0));
+  body = mix(body, ridgeWarm, sunFace * (0.38 + 0.42 * tepuyMask + 0.25 * slope));
 
-  // Delicate radial cartographic bearing hairlines every 30 degrees
+  // 2. REAL 3D TOPOGRAPHIC ELEVATION CONTOURS across all rolling Gran Sabana valleys & 6 sister tepuys!
+  // Uses exact same elevation interval family as Auyan-tepuy (zero sterile radar bullseye!)
+  float minorCoord = vWorldPos.y / 0.80;
+  float minorFw = max(fwidth(minorCoord), 0.0001);
+  float minorLine = 1.0 - smoothstep(0.0, 1.32, abs(fract(minorCoord - 0.5) - 0.5) / minorFw);
+
+  float majorCoord = vWorldPos.y / 2.40;
+  float majorFw = max(fwidth(majorCoord), 0.0001);
+  float majorLine = 1.0 - smoothstep(0.0, 1.65, abs(fract(majorCoord - 0.5) - 0.5) / majorFw);
+
+  // Animated trade-wind mist currents drifting lazily across the 360-degree valley contours
+  float w1 = sin(dot(vWorldPos.xz, vec2(0.034, 0.020)) - uTime * 0.22);
+  float w2 = sin(dot(vWorldPos.xz, vec2(-0.020, 0.032)) + uTime * 0.15);
+  float w3 = sin(dot(vWorldPos.xz, vec2(0.048, -0.038)) - uTime * 0.28 + w1 * 1.15);
+  float mistCurrent = smoothstep(-0.20, 0.90, w1 * 0.45 + w2 * 0.35 + w3 * 0.20);
+
+  float minorDistFade = 1.0 - smoothstep(72.0, 148.0, camDist);
+  float contourVis = smoothstep(0.18, 1.3, vWorldPos.y) * (1.0 - smoothstep(155.0, 190.0, r));
+  float cliffBoost = smoothstep(0.18, 0.62, slope) * (0.45 + 0.55 * tepuyMask);
+
+  vec3 coolMinor = vec3(0.105, 0.152, 0.245);
+  vec3 coolMajor = vec3(0.235, 0.325, 0.475);
+  vec3 warmMinor = vec3(0.580, 0.280, 0.105);
+  vec3 warmMajor = vec3(1.060, 0.520, 0.180);
+
+  vec3 cMinor = mix(coolMinor, warmMinor, clamp(sunFace * 0.78 + azWarm * 0.25 + mistCurrent * 0.14, 0.0, 1.0));
+  vec3 cMajor = mix(coolMajor, warmMajor, clamp(sunFace * 0.78 + azWarm * 0.28 + mistCurrent * 0.12, 0.0, 1.0));
+
+  float breath = 0.84 + 0.34 * mistCurrent;
+  vec3 topoLines =
+    (cMinor * minorLine * minorDistFade * (0.24 + 0.34 * cliffBoost) +
+     cMajor * majorLine * (0.58 + 0.46 * cliffBoost)) * contourVis * breath;
+
+  // Delicate whisper-quiet cartographic bearing ticks far out on the horizon (barely visible framing)
   float ang = atan(vWorldPos.z + 11.0, vWorldPos.x + 2.0);
   float rayCoord = ang * (6.0 / 3.14159265);
-  float rayLine = 1.0 - smoothstep(0.0, 1.20, abs(fract(rayCoord - 0.5) - 0.5) / max(fwidth(rayCoord), 0.0001));
+  float rayLine = 1.0 - smoothstep(0.0, 1.25, abs(fract(rayCoord - 0.5) - 0.5) / max(fwidth(rayCoord), 0.0001));
+  float rayFade = smoothstep(65.0, 110.0, r) * (1.0 - smoothstep(155.0, 190.0, r)) * (1.0 - tepuyMask);
+  vec3 rayCol = mix(vec3(0.10, 0.14, 0.22), vec3(0.42, 0.22, 0.12), azWarm * 0.7) * rayLine * 0.045 * rayFade;
 
-  // Animated trade-wind mist currents drifting lazily across the 360-degree Gran Sabana valley floor!
-  float w1 = sin(dot(vWorldPos.xz, vec2(0.036, 0.022)) - uTime * 0.24);
-  float w2 = sin(dot(vWorldPos.xz, vec2(-0.021, 0.034)) + uTime * 0.16);
-  float w3 = sin(dot(vWorldPos.xz, vec2(0.055, -0.042)) - uTime * 0.32 + w1 * 1.2);
-  float mistCurrent = smoothstep(-0.15, 0.92, w1 * 0.45 + w2 * 0.35 + w3 * 0.20);
-
-  // Quietly receding distance falloff + breathing trade-wind illumination on contour rings
-  float floorFade = smoothstep(34.0, 52.0, r) * (1.0 - smoothstep(92.0, 152.0, r)) * (1.0 - tepuyMask * 0.90);
-  vec3 ringCol = mix(vec3(0.11, 0.15, 0.24), vec3(0.62, 0.31, 0.13), clamp(azWarm * 0.68 + mistCurrent * 0.26, 0.0, 1.0));
-  float ringBreath = 0.78 + 0.56 * mistCurrent;
-  vec3 floorLines = ringCol * (minorRing * 0.12 + majorRing * 0.30 + rayLine * 0.055) * ringBreath * floorFade;
-
-  // Whisper-soft translucent dawn mist bands gliding over the dark valley floor
-  vec3 valleyMistTint = mix(vec3(0.030, 0.044, 0.072), vec3(0.24, 0.115, 0.058), azWarm * 0.78);
-  vec3 floorMist = valleyMistTint * mistCurrent * floorFade * 0.28;
-
-  // Winding Rio Churun outflow continuing smoothly across the basin floor
+  // 3. Winding cartographic Rio Churun outflow continuing smoothly through the carved valley
   float basinRiver = evalChurunRiverGlow(vWorldPos.xz, uPlungePos.xz, uTime) * (1.0 - tepuyMask) * smoothstep(32.0, 44.0, r);
-  vec3 riverCol = vec3(1.05, 0.68, 0.36) * basinRiver * 0.32;
+  vec3 riverCol = vec3(1.12, 0.72, 0.38) * basinRiver * 0.36;
 
-  // Outward Lacquer Crimson (#C8102E) radial ripples across concentric basin rings (6 concurrent waves)
+  // 4. Outward Lacquer Crimson (#C8102E) radial wave sweeping across ALL real valleys & sister tepuys!
   float rippleSum = 0.0;
   for (int i = 0; i < 6; i++) {
     rippleSum += evalRipple(r, uPulseProgs[i], uPulseStrs[i]);
   }
-  float rippleBand = clamp(rippleSum, 0.0, 1.35) * floorFade;
-  vec3 crimsonRipple = vec3(1.08, 0.020, 0.050) * rippleBand * (0.12 + 0.85 * max(minorRing, majorRing));
+  float rippleBand = clamp(rippleSum, 0.0, 1.35) * (1.0 - smoothstep(155.0, 190.0, r));
+  vec3 crimsonRipple = vec3(1.12, 0.022, 0.055) * rippleBand * (0.10 + 0.92 * max(minorLine * minorDistFade, majorLine));
 
-  // 2. Ghostly distant Gran Sabana tepuy outlines around the 360-degree horizon
-  float ndotl = max(dot(N, L), 0.0);
-  float distContourCoord = vWorldPos.y / 2.6;
-  float distContour = 1.0 - smoothstep(0.0, 1.55, abs(fract(distContourCoord - 0.5) - 0.5) / max(fwidth(distContourCoord), 0.0001));
-  float cliffSlope = 1.0 - clamp(N.y, 0.0, 1.0);
-  float silhouetteEdge = smoothstep(0.28, 0.82, cliffSlope) * smoothstep(2.0, 13.0, vWorldPos.y);
+  // 5. Organic low-lying dawn mist pooling naturally in the deep valley troughs (peaks & mesas pierce cleanly!)
+  vec3 skyHorizonCol = evalSkyHorizon(viewDir, L);
+  float troughMist = exp(clamp(-vWorldPos.y * 0.36, -20.0, 0.0)) * (0.28 + 0.72 * mistCurrent) * smoothstep(36.0, 72.0, r);
+  vec3 color = body + topoLines + rayCol + riverCol + crimsonRipple;
+  color = mix(color, skyHorizonCol * 0.34, clamp(troughMist * 0.42, 0.0, 0.45));
 
-  vec3 ghostBody = mix(vec3(0.014, 0.018, 0.032), vec3(0.11, 0.054, 0.052), ndotl * 0.45 + azWarm * 0.35);
-  vec3 ghostEdge = mix(vec3(0.16, 0.22, 0.34), vec3(0.76, 0.36, 0.16), azWarm * 0.80);
-  vec3 ghostCol = ghostBody + ghostEdge * (distContour * 0.22 + silhouetteEdge * 0.24) * smoothstep(1.5, 6.5, vWorldPos.y);
-
-  vec3 color = mix(basinBase + floorMist + floorLines + riverCol + crimsonRipple, ghostCol, tepuyMask * 0.90);
-
-  // Seamless atmospheric fade into exact SKY_FRAG horizon color at r -> 194 (ZERO horizon seam in 360 deg!)
-  float horizonFade = smoothstep(88.0, 192.0, r);
-  float ghostVeil = mix(pow(horizonFade, 1.25), clamp(0.38 + horizonFade * 0.48, 0.0, 0.84), tepuyMask);
-  color = mix(color, skyHorizonCol, ghostVeil);
+  // 6. Seamless atmospheric perspective blending distant ridges & horizon edge into exact SKY_FRAG dawn glow
+  float horizonFade = smoothstep(108.0, 194.0, r);
+  float distFog = 1.0 - exp(clamp(-max(camDist - 62.0, 0.0) * 0.0068, -20.0, 0.0));
+  float totalFog = clamp(max(pow(horizonFade, 1.45), distFog * mix(0.55, 0.38, tepuyMask)), 0.0, 1.0);
+  color = mix(color, skyHorizonCol, totalFog);
 
   vec3 srgb = linearToSrgb(acesFilm(color));
   srgb += ignDither(gl_FragCoord.xy);

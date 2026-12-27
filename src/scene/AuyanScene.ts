@@ -285,7 +285,8 @@ export class AuyanScene {
   }
 
   private buildHorizonBasinMesh(): void {
-    const geo = buildHorizonBasin(56, 216);
+    const isMobile = window.innerWidth < 768;
+    const geo = buildHorizonBasin(isMobile ? 64 : 88, isMobile ? 192 : 256);
     const uniforms = {
       uSunDir: { value: this.sunDir },
       uTime: { value: 0 },
