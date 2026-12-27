@@ -9,11 +9,16 @@ const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement | nu
 const fallback = document.getElementById('webgl-fallback');
 const orbitHint = document.getElementById('orbit-hint');
 
+const livingInstrument = new URLSearchParams(window.location.search).get('instrument') === '1';
+
 let scene: AuyanScene | null = null;
 if (canvas) {
   try {
-    scene = new AuyanScene(canvas, () => {
-      orbitHint?.classList.add('is-hidden');
+    scene = new AuyanScene(canvas, {
+      livingInstrument,
+      onFirstInteract: () => {
+        orbitHint?.classList.add('is-hidden');
+      },
     });
   } catch {
     if (fallback) fallback.hidden = false;

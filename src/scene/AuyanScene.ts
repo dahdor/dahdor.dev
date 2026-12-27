@@ -6,25 +6,28 @@ import {
   FALLS_VERT,
   LIDAR_FRAG,
   LIDAR_VERT,
+  MIST_VEIL_FRAG,
+  MIST_VEIL_VERT,
   MOTES_FRAG,
   MOTES_VERT,
   SKY_FRAG,
   SKY_VERT,
-  SWIFTS_FRAG,
-  SWIFTS_VERT,
   TEPUY_FRAG,
   TEPUY_VERT,
   WATERFALL_RIBBON_FRAG,
   WATERFALL_RIBBON_VERT,
+  WIND_STREAM_FRAG,
+  WIND_STREAM_VERT,
 } from './shaders';
 import {
   buildConnectedWaterfallRibbon,
   buildHorizonBasin,
   buildLidarCloud,
-  buildSwiftsGeometry,
+  buildOrographicMistVeils,
   buildTepuyGeometry,
   buildThermalMotes,
   buildWaterfallParticles,
+  buildWindStreamlines,
   evaluateRimDistance,
   sampleLandscapeHeight,
   WATERFALL_ANCHOR,
@@ -45,11 +48,16 @@ export const HERO_ORBIT: OrbitTarget = {
   distance: 64.5,
 };
 
-// Strict single-pass draw-call budget (<= 8):
-// 1. Sky dome  2. Asymmetric contour tepuy  3. 360-deg horizon basin (mist currents + Rio Churun)
+// Strict single-pass draw-call budget (<= 8 Pure Atmospheric, <= 9 Living Instrument):
+// 1. Sky dome  2. Asymmetric contour tepuy  3. 360-deg horizon basin (living dawn light + Rio Churun)
 // 4. LiDAR cloud  5. Connected summit-river & Salto Angel silk veil  6. Subtle plunge mist wisps
-// 7. Thermal updraft air motes  8. Highland tepuy swifts (vencejos)
+// 7. Thermal updraft air motes  8. 3D orographic canyon mist veils  [9. Aerodynamic wind streamlines]
 export const DRAW_CALL_COUNT = 8;
+
+export interface AuyanSceneOptions {
+  onFirstInteract?: () => void;
+  livingInstrument?: boolean;
+}
 
 export const PULSE_DURATION_SEC = 2.4;
 export const PULSE_COOLDOWN_SEC = 0.42;
@@ -164,9 +172,10 @@ export class AuyanScene {
   private lastClientY = 0;
   private dragTravelPx = 0;
 
-  constructor(canvas: HTMLCanvasElement, onFirstInteract?: () => void) {
+  constructor(canvas: HTMLCanvasElement, options?: AuyanSceneOptions) {
     this.canvas = canvas;
-    this.onFirstInteract = onFirstInteract;
+    this.onFirstInteract = options?.onFirstInteract;
+    const livingInstrument = options?.livingInstrument ?? false;
 
     const gl = canvas.getContext('webgl2', {
       antialias: true,
@@ -203,7 +212,7 @@ export class AuyanScene {
     this.sunDir = new THREE.Vector3(0.86, 0.22, 0.46).normalize();
     this.lookTarget = new THREE.Vector3(w < 640 ? 2.4 : 0.6, 10.6, -7.8);
 
-    // Exactly 8 single-pass draw calls total (whisper-light WebGL2)
+    // Single-pass WebGL2 layers: 8 draw calls (Pure Atmospheric) or 9 (Living Instrument)
     this.buildSky();
     this.buildMonolithTepuy();
     this.buildHorizonBasinMesh();
@@ -211,7 +220,10 @@ export class AuyanScene {
     this.buildConnectedSaltoAngelRibbon();
     this.buildSaltoAngelMist();
     this.buildThermalMotesLayer();
-    this.buildSwiftsLayer();
+    this.buildOrographicMistLayer();
+    if (livingInstrument) {
+      this.buildWindStreamlinesLayer();
+    }
 
     this.bindEvents();
     this.updateCamera(0);
@@ -407,26 +419,53 @@ export class AuyanScene {
     this.scene.add(points);
   }
 
-  private buildSwiftsLayer(): void {
-    const geo = buildSwiftsGeometry(26);
+  private buildOrographicMistLayer(): void {
+    const geo = buildOrographicMistVeils();
     const uniforms = {
       uTime: { value: 0 },
       uSunDir: { value: this.sunDir },
     };
     const mat = new THREE.ShaderMaterial({
-      vertexShader: SWIFTS_VERT,
-      fragmentShader: SWIFTS_FRAG,
+      vertexShader: MIST_VEIL_VERT,
+      fragmentShader: MIST_VEIL_FRAG,
       uniforms,
       transparent: true,
       depthTest: true,
       depthWrite: false,
       side: THREE.DoubleSide,
+      blending: THREE.NormalBlending,
     });
-    const swifts = new THREE.Mesh(geo, mat);
-    swifts.renderOrder = 7;
-    swifts.frustumCulled = false;
+    const mist = new THREE.Mesh(geo, mat);
+    mist.renderOrder = 7;
+    mist.frustumCulled = false;
     this.uniformsToTick.push(uniforms);
-    this.scene.add(swifts);
+    this.scene.add(mist);
+  }
+
+  private buildWindStreamlinesLayer(): void {
+    const isMobile = window.innerWidth < 768;
+    const geo = buildWindStreamlines(isMobile ? 24 : 36);
+    const uniforms = {
+      uTime: { value: 0 },
+      uDatumY: this.datumYUniform,
+      uPulseYs: this.pulseYsUniform,
+      uPulseStrs: this.pulseStrsUniform,
+    };
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: WIND_STREAM_VERT,
+      fragmentShader: WIND_STREAM_FRAG,
+      uniforms,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const streams = new THREE.Mesh(geo, mat);
+    streams.renderOrder = 8;
+    streams.frustumCulled = false;
+    this.uniformsToTick.push(uniforms);
+    this.scene.add(streams);
   }
 
   private bindEvents(): void {

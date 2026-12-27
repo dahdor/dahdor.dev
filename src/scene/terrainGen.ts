@@ -838,90 +838,260 @@ export function buildThermalMotes(count = 420): THREE.BufferGeometry {
 }
 
 /**
- * Builds 1 instanced draw call of ~26 minimalist origami-wing highland swifts (vencejos)
- * wheeling silently in 3 natural loose thermal flocks around the eastern prow, Salto Angel
- * canyon updraft, and high summit cornice.
+ * Builds 1 single-draw-call merged geometry of 14 sculpted 3D orographic canyon mist veils
+ * (neblina) wrapping gracefully around Auyan-tepuy's flanks and drifting through the wide
+ * Gran Sabana valleys for authentic 3D parallax motion (zero flat billboard cards, zero rock clipping!).
  */
-export function buildSwiftsGeometry(count = 26): THREE.InstancedBufferGeometry {
-  // Razor-clean 4-triangle swept-back swift silhouette (nose +Z, wings +/-X, tail -Z)
-  // Wingtip vertices carry aWing = +/-1 for GPU glide/flap animation; body carries 0.
-  const basePos = new Float32Array([
-    // Left inner wing
-    0.0, 0.0, 0.42,
-    -0.55, 0.04, 0.06,
-    0.0, 0.0, -0.32,
-    // Left outer swept wingtip
-    -0.55, 0.04, 0.06,
-    -1.08, 0.02, -0.22,
-    0.0, 0.0, -0.18,
-    // Right inner wing
-    0.0, 0.0, 0.42,
-    0.0, 0.0, -0.32,
-    0.55, 0.04, 0.06,
-    // Right outer swept wingtip
-    0.55, 0.04, 0.06,
-    0.0, 0.0, -0.18,
-    1.08, 0.02, -0.22,
-  ]);
-  const baseWing = new Float32Array([
-    0.0, 0.52, 0.0,
-    0.52, 1.0, 0.0,
-    0.0, 0.0, 0.52,
-    0.52, 0.0, 1.0,
-  ]);
+export function buildOrographicMistVeils(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  // aMist: x = phase, y = driftSpeed, z = warmthBias, w = opacityScale
+  const mistAttr: number[] = [];
+  const indices: number[] = [];
 
-  const geo = new THREE.InstancedBufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(basePos, 3));
-  geo.setAttribute('aWing', new THREE.BufferAttribute(baseWing, 1));
+  const segsU = 22;
+  const segsV = 5;
 
-  // Per-bird orbital parameters:
-  // aOrbitCenter: (cx, cy, cz)
-  // aOrbitRadii:  (rx, ry, rz, angularSpeed)
-  // aOrbitPhase:  (startAngle, flapPhase, scale, bankSign)
-  const centers = new Float32Array(count * 3);
-  const radii = new Float32Array(count * 4);
-  const phases = new Float32Array(count * 4);
-  const rand = makeRng(884210);
-
-  // 3 natural flocks orbiting clear of the solid tepuy rock:
-  // Flock 0: Front-eastern Salto Angel canyon thermal (hero view!)
-  // Flock 1: Sunlit eastern prow edge soaring into golden dawn sky
-  // Flock 2: High summit thermal circling gracefully above the massif
-  const flocks: ReadonlyArray<{
-    cx: number; cy: number; cz: number;
-    rx: number; ry: number; rz: number;
-    speed: number; dir: number;
-  }> = [
-    { cx: 9.5, cy: 14.5, cz: 13.5, rx: 12.5, ry: 2.2, rz: 7.5, speed: 0.16, dir: 1 },
-    { cx: 31.0, cy: 20.5, cz: -4.5, rx: 10.5, ry: 2.8, rz: 13.0, speed: 0.14, dir: -1 },
-    { cx: -6.0, cy: 29.5, cz: -8.0, rx: 17.0, ry: 2.0, rz: 14.0, speed: 0.11, dir: 1 },
-  ];
-
-  for (let i = 0; i < count; i++) {
-    const fIdx = i < 11 ? 0 : i < 19 ? 1 : 2;
-    const fl = flocks[fIdx]!;
-    // Loose organic flock clustering (shared phase neighborhood + individual altitude/radius jitter)
-    const clusterAngle = (fIdx * 2.1) + (rand() - 0.5) * 1.45;
-
-    centers[i * 3 + 0] = fl.cx + (rand() - 0.5) * 3.8;
-    centers[i * 3 + 1] = fl.cy + (rand() - 0.5) * 2.6;
-    centers[i * 3 + 2] = fl.cz + (rand() - 0.5) * 3.8;
-
-    radii[i * 4 + 0] = fl.rx + (rand() - 0.5) * 3.6;
-    radii[i * 4 + 1] = fl.ry + (rand() - 0.5) * 1.0;
-    radii[i * 4 + 2] = fl.rz + (rand() - 0.5) * 3.2;
-    radii[i * 4 + 3] = fl.dir * (fl.speed + (rand() - 0.5) * 0.028);
-
-    phases[i * 4 + 0] = clusterAngle;
-    phases[i * 4 + 1] = rand() * Math.PI * 2;
-    phases[i * 4 + 2] = 0.42 + rand() * 0.24; // Subtle, realistic scale against 1,000m cliff
-    phases[i * 4 + 3] = fl.dir;
+  interface VeilSpec {
+    radius: number;
+    angleStart: number;
+    angleSpan: number;
+    baseY: number;
+    riseY: number;
+    halfWidth: number;
+    tilt: number;
+    arch: number;
+    speed: number;
+    phase: number;
+    warmth: number;
+    opacity: number;
   }
 
-  geo.setAttribute('aOrbitCenter', new THREE.InstancedBufferAttribute(centers, 3));
-  geo.setAttribute('aOrbitRadii', new THREE.InstancedBufferAttribute(radii, 4));
-  geo.setAttribute('aOrbitPhase', new THREE.InstancedBufferAttribute(phases, 4));
-  geo.instanceCount = count;
+  // Sculpted 3D cloud-mist arcs positioned in open canyon airspace around the massif & valleys
+  const veils: ReadonlyArray<VeilSpec> = [
+    // Eastern sunlit prow mid-cliff orographic cloud ribbons (hero foreground-right!)
+    { radius: 34.5, angleStart: -0.45, angleSpan: 1.05, baseY: 9.8, riseY: 2.8, halfWidth: 6.2, tilt: 0.26, arch: 1.1, speed: 0.068, phase: 0.12, warmth: 0.95, opacity: 0.92 },
+    { radius: 42.0, angleStart: -0.25, angleSpan: 1.15, baseY: 14.5, riseY: 2.4, halfWidth: 6.8, tilt: 0.22, arch: 1.2, speed: 0.056, phase: 0.48, warmth: 0.92, opacity: 0.84 },
+    // Front-left western bastion mid-altitude cloud bank curling past the sheer cliff
+    { radius: 36.5, angleStart: 2.15, angleSpan: 1.00, baseY: 11.8, riseY: 2.2, halfWidth: 6.4, tilt: 0.24, arch: 1.1, speed: 0.060, phase: 0.71, warmth: 0.36, opacity: 0.84 },
+    { radius: 44.5, angleStart: 1.75, angleSpan: 1.10, baseY: 6.8, riseY: 1.9, halfWidth: 7.4, tilt: 0.20, arch: 1.0, speed: 0.048, phase: 0.29, warmth: 0.44, opacity: 0.86 },
+    // Northern & back canyon mist ribbons drifting cleanly between Auyan-tepuy and sister tepuys
+    { radius: 46.0, angleStart: -2.15, angleSpan: 1.30, baseY: 10.6, riseY: 2.4, halfWidth: 8.2, tilt: 0.22, arch: 1.2, speed: 0.052, phase: 0.63, warmth: 0.60, opacity: 0.88 },
+    { radius: 56.0, angleStart: -1.35, angleSpan: 1.25, baseY: 8.2, riseY: 2.0, halfWidth: 9.0, tilt: 0.20, arch: 1.2, speed: 0.046, phase: 0.87, warmth: 0.80, opacity: 0.86 },
+    { radius: 62.0, angleStart: -2.85, angleSpan: 1.20, baseY: 12.8, riseY: 2.0, halfWidth: 8.8, tilt: 0.22, arch: 1.2, speed: 0.050, phase: 0.19, warmth: 0.48, opacity: 0.80 },
+    // Wide Gran Sabana valley floor mist currents wrapping 360 degrees at low canyon altitude
+    { radius: 54.0, angleStart: 0.45, angleSpan: 1.35, baseY: 5.4, riseY: 1.6, halfWidth: 8.8, tilt: 0.16, arch: 1.0, speed: 0.044, phase: 0.35, warmth: 0.76, opacity: 0.86 },
+    { radius: 68.0, angleStart: 1.35, angleSpan: 1.45, baseY: 6.2, riseY: 1.8, halfWidth: 9.8, tilt: 0.18, arch: 1.1, speed: 0.040, phase: 0.54, warmth: 0.42, opacity: 0.82 },
+    { radius: 74.0, angleStart: -0.70, angleSpan: 1.40, baseY: 7.0, riseY: 2.2, halfWidth: 10.6, tilt: 0.18, arch: 1.2, speed: 0.042, phase: 0.91, warmth: 0.90, opacity: 0.86 },
+    { radius: 82.0, angleStart: -2.45, angleSpan: 1.50, baseY: 7.8, riseY: 2.0, halfWidth: 11.2, tilt: 0.18, arch: 1.2, speed: 0.038, phase: 0.08, warmth: 0.54, opacity: 0.80 },
+    // Gentle mid-high canyon flank wisps catching golden dawn light (kept below sky silhouette edge)
+    { radius: 40.5, angleStart: -0.85, angleSpan: 0.95, baseY: 18.2, riseY: 1.6, halfWidth: 6.4, tilt: 0.22, arch: 0.9, speed: 0.068, phase: 0.41, warmth: 0.96, opacity: 0.72 },
+    { radius: 44.0, angleStart: -2.55, angleSpan: 1.05, baseY: 17.8, riseY: 1.5, halfWidth: 6.8, tilt: 0.22, arch: 0.9, speed: 0.062, phase: 0.77, warmth: 0.56, opacity: 0.68 },
+    { radius: 49.0, angleStart: 2.55, angleSpan: 0.95, baseY: 16.5, riseY: 1.6, halfWidth: 6.8, tilt: 0.20, arch: 0.9, speed: 0.058, phase: 0.24, warmth: 0.40, opacity: 0.70 },
+  ];
+
+  for (const veil of veils) {
+    const baseVertex = positions.length / 3;
+
+    for (let iu = 0; iu <= segsU; iu++) {
+      const u = iu / segsU;
+      const ang = veil.angleStart + veil.angleSpan * u;
+      const rMod = veil.radius + Math.sin(u * Math.PI * 2.0 + veil.phase * 6.28) * 2.6;
+      const cx = MONUMENT_CENTER_X + Math.cos(ang) * rMod;
+      const cz = MONUMENT_CENTER_Z + Math.sin(ang) * rMod;
+      const cy = veil.baseY + Math.sin(u * Math.PI) * veil.riseY;
+
+      const radX = Math.cos(ang);
+      const radZ = Math.sin(ang);
+
+      for (let iv = 0; iv <= segsV; iv++) {
+        const v = iv / segsV;
+        const k = v * 2.0 - 1.0; // -1..1 across mist width
+        const archY = Math.sin(v * Math.PI) * veil.arch;
+
+        let px = cx + radX * (k * veil.halfWidth * Math.cos(veil.tilt));
+        let pz = cz + radZ * (k * veil.halfWidth * Math.cos(veil.tilt));
+        let py = cy + k * veil.halfWidth * Math.sin(veil.tilt) + archY;
+
+        // Push gently outward if a ribbon vertex approaches solid Auyan-tepuy cliff wall (zero rock slicing!)
+        const rimD = evaluateRimDistance(px, pz);
+        if (rimD < 3.6 && py < 24.5) {
+          const push = 3.6 - rimD;
+          px += radX * push;
+          pz += radZ * push;
+        }
+        // Keep cleanly above rolling valley terrain
+        const groundY = sampleGranSabanaField(px, pz, true).y;
+        py = Math.max(py, groundY + 1.4);
+
+        positions.push(px, py, pz);
+        normals.push(radX * Math.sin(veil.tilt), Math.cos(veil.tilt), radZ * Math.sin(veil.tilt));
+        uvs.push(u, v);
+        mistAttr.push(veil.phase, veil.speed, veil.warmth, veil.opacity);
+      }
+    }
+
+    const stride = segsV + 1;
+    for (let iu = 0; iu < segsU; iu++) {
+      for (let iv = 0; iv < segsV; iv++) {
+        const a = baseVertex + iu * stride + iv;
+        const b = a + 1;
+        const c = a + stride;
+        const d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('aMist', new THREE.Float32BufferAttribute(mistAttr, 4));
+  geo.setIndex(indices);
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/**
+ * Builds 1 single-draw-call merged geometry of ~36 laminar potential-flow aerodynamic wind streamlines
+ * ("Living Instrument" edition) curving silk-smoothly around Auyan-tepuy's physical envelope and
+ * lifting gently on canyon thermal updrafts — zero kinks, zero zigzags, pure cartographic airflow!
+ */
+export function buildWindStreamlines(streamCount = 36): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  // aStream: x = phase, y = speed, z = warmthBias, w = tierWeight
+  const streamAttr: number[] = [];
+  const indices: number[] = [];
+
+  const rand = makeRng(6232026);
+  // Northeast Venezuelan trade-wind base vector blowing across the massif toward front-west
+  const windX = -0.86;
+  const windZ = 0.51;
+  const perpX = -windZ;
+  const perpZ = windX;
+
+  // Smooth aerodynamic obstacle envelope around Auyan-tepuy (analytical dipole potential flow — guaranteed C-infinity smooth!)
+  const obsR = 29.5;
+  const steps = 54;
+  const span = 128.0;
+
+  for (let i = 0; i < streamCount; i++) {
+    // Distribute lanes cleanly across front canyon, eastern prow, summit thermal crest, and northern corridor
+    const lane = (i / Math.max(streamCount - 1, 1)) * 2.0 - 1.0; // -1..1
+    // Avoid exact stagnation line (|lateral| < 4) for lower tiers so flow splits cleanly left/right
+    const tier = i % 3; // 0 = lower canyon, 1 = sheer cliff face, 2 = high summit thermal crest
+    let lateral = lane * 54.0 + (rand() - 0.5) * 4.5;
+    if (tier < 2 && Math.abs(lateral) < 6.5) {
+      lateral = lateral >= 0 ? 6.5 + rand() * 4.0 : -6.5 - rand() * 4.0;
+    }
+
+    const baseY =
+      tier === 0 ? 7.5 + rand() * 5.8 : tier === 1 ? 14.0 + rand() * 7.5 : 24.8 + rand() * 5.2;
+
+    const pts: THREE.Vector3[] = [];
+    for (let s = 0; s <= steps; s++) {
+      const f = s / steps; // 0..1 along trade-wind axis
+      const uAlong = (f - 0.5) * span;
+
+      // Analytical 2D potential flow streamline deflection around cylinder of radius obsR:
+      // psi = y_0 * (1 - R^2 / r^2) -> smooth lateral displacement around the massif!
+      const distApprox = Math.hypot(uAlong, lateral);
+      const lowAltFactor = tier === 2 ? 0.22 : 1.0;
+      const deflectMag = (obsR * obsR) / Math.max(distApprox * distApprox + 190.0, 220.0);
+      const sideSign = lateral >= 0 ? 1.0 : -1.0;
+      const latDisplaced = lateral + sideSign * Math.min(26.0, deflectMag * 28.0) * lowAltFactor;
+
+      // Subtle aerodynamic wave & orographic updraft lift right as the stream passes Auyan-tepuy
+      const overMassif = Math.exp(-(uAlong * uAlong) / 980.0) * Math.exp(-(lateral * lateral) / 1400.0);
+      const waveY = Math.sin(f * Math.PI * 2.0 + i * 0.65) * 0.85;
+      const liftY = overMassif * (tier === 2 ? 4.8 : tier === 1 ? 3.2 : 2.1);
+
+      const wx = MONUMENT_CENTER_X + windX * uAlong + perpX * latDisplaced;
+      const wz = MONUMENT_CENTER_Z + windZ * uAlong + perpZ * latDisplaced;
+      let wy = baseY + liftY + waveY;
+
+      // Keep streamlines cleanly above the massif & valley floor with smooth margin
+      const groundH = Math.max(sampleLandscapeHeight(wx, wz).y, sampleGranSabanaField(wx, wz, true).y);
+      if (wy < groundH + 2.4) {
+        wy = groundH + 2.4;
+      }
+      pts.push(new THREE.Vector3(wx, wy, wz));
+    }
+
+    // 4-pass Laplacian curve smoothing guarantees silk-smooth curvature with zero sharp inflections
+    for (let pass = 0; pass < 4; pass++) {
+      for (let s = 1; s < steps; s++) {
+        const prev = pts[s - 1]!;
+        const curr = pts[s]!;
+        const next = pts[s + 1]!;
+        curr.x = curr.x * 0.5 + (prev.x + next.x) * 0.25;
+        curr.y = curr.y * 0.5 + (prev.y + next.y) * 0.25;
+        curr.z = curr.z * 0.5 + (prev.z + next.z) * 0.25;
+      }
+    }
+
+    // Extrude crisp hairline 3D ribbon tilted gracefully for visibility from both low and elevated camera angles
+    const phase = rand();
+    const speed = 0.095 + rand() * 0.055;
+    const warmth = clamp(0.32 + (lateral < 0 ? 0.52 : 0.18) + (baseY / 32.0) * 0.30, 0.0, 1.0);
+    const tierWeight = tier === 1 ? 1.0 : tier === 0 ? 0.88 : 0.82;
+    const halfWidth = tier === 1 ? 0.145 : 0.120;
+
+    const baseVertex = positions.length / 3;
+    const twistAngle = 0.65 + (i % 5) * 0.35;
+    const ct = Math.cos(twistAngle);
+    const st = Math.sin(twistAngle);
+
+    for (let s = 0; s <= steps; s++) {
+      const p = pts[s]!;
+      const pPrev = pts[Math.max(0, s - 1)]!;
+      const pNext = pts[Math.min(steps, s + 1)]!;
+      const tang = new THREE.Vector3().subVectors(pNext, pPrev).normalize();
+      const side0 = new THREE.Vector3().crossVectors(tang, new THREE.Vector3(0, 1, 0));
+      if (side0.lengthSq() < 0.001) side0.set(1, 0, 0);
+      else side0.normalize();
+      const up0 = new THREE.Vector3().crossVectors(side0, tang).normalize();
+
+      const binormX = side0.x * ct + up0.x * st;
+      const binormY = side0.y * ct + up0.y * st;
+      const binormZ = side0.z * ct + up0.z * st;
+
+      const u = s / steps;
+      positions.push(
+        p.x - binormX * halfWidth,
+        p.y - binormY * halfWidth,
+        p.z - binormZ * halfWidth,
+      );
+      uvs.push(u, 0.0);
+      streamAttr.push(phase, speed, warmth, tierWeight);
+
+      positions.push(
+        p.x + binormX * halfWidth,
+        p.y + binormY * halfWidth,
+        p.z + binormZ * halfWidth,
+      );
+      uvs.push(u, 1.0);
+      streamAttr.push(phase, speed, warmth, tierWeight);
+    }
+
+    for (let s = 0; s < steps; s++) {
+      const a = baseVertex + s * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('aStream', new THREE.Float32BufferAttribute(streamAttr, 4));
+  geo.setIndex(indices);
+  geo.computeBoundingSphere();
   return geo;
 }
 

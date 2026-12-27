@@ -77,6 +77,18 @@ float evalChurunRiverGlow(vec2 worldXZ, vec2 plungeXZ, float time) {
   float softFill = exp(clamp(-(dist * dist) / max(halfW * halfW * 0.75, 0.08), -20.0, 0.0)) * 0.24 * currentPulse;
   return (bankLine * 0.52 + centerThread * 0.28 * currentPulse + softFill) * forwardMask;
 }
+
+// Coherent moving dawn sun-breaks & cloud shadows drifting smoothly across the entire Gran Sabana in trade winds
+float evalDawnCloudLight(vec2 worldXZ, float time) {
+  vec2 wind = vec2(0.84, 0.54);
+  vec2 perp = vec2(-0.54, 0.84);
+  float along = dot(worldXZ, wind) * 0.0175 - time * 0.165;
+  float across = dot(worldXZ, perp) * 0.0145 + time * 0.028;
+  float w1 = vnoise1(vec2(along, across));
+  float w2 = vnoise1(vec2(along * 2.15 + w1 * 0.8, across * 1.90 - time * 0.04));
+  float sunBreak = smoothstep(0.24, 0.78, w1 * 0.64 + w2 * 0.36);
+  return 0.62 + 0.64 * sunBreak;
+}
 `;
 
 // ============================================================================
@@ -160,12 +172,12 @@ void main() {
 
   // Layer A: High windswept cirrus & altocumulus wisps broken into natural trade-wind filaments across 360 deg
   vec2 highUV = dir.xz / (max(elev, 0.0) + 0.165);
-  float hAlong = dot(highUV, windDir) - uTime * 0.042;
+  float hAlong = dot(highUV, windDir) - uTime * 0.095;
   float hAcross = dot(highUV, windPerp);
   float hWarp = vnoise1(vec2(hAlong * 0.24, hAcross * 0.44) + vec2(3.1, 1.7));
   float hRaw1 = vnoise1(vec2(hAlong * 0.38 + hWarp * 1.25, hAcross * 0.92 - hWarp * 0.72));
-  float hRaw2 = vnoise1(vec2(hAlong * 1.12 - hRaw1 * 1.35, hAcross * 2.35 + hWarp * 0.90 + uTime * 0.010));
-  float hRaw3 = vnoise1(vec2(hAlong * 2.25 + hRaw2 * 0.85, hAcross * 4.40 - uTime * 0.014));
+  float hRaw2 = vnoise1(vec2(hAlong * 1.12 - hRaw1 * 1.35, hAcross * 2.35 + hWarp * 0.90 + uTime * 0.022));
+  float hRaw3 = vnoise1(vec2(hAlong * 2.25 + hRaw2 * 0.85, hAcross * 4.40 - uTime * 0.030));
   float cirrusShape = hRaw1 * 0.48 + hRaw2 * 0.34 + hRaw3 * 0.18;
   float cirrusDensity = smoothstep(0.46, 0.82, cirrusShape)
     * smoothstep(0.016, 0.105, elev)
@@ -181,7 +193,7 @@ void main() {
 
   // Layer B: Low backlit Gran Sabana horizon cloud strata hovering above distant mesas
   vec2 lowUV = dir.xz / (max(elev, 0.0) + 0.095);
-  float lAlong = dot(lowUV, windDir) - uTime * 0.020;
+  float lAlong = dot(lowUV, windDir) - uTime * 0.052;
   float lAcross = dot(lowUV, windPerp);
   float lWarp = vnoise1(vec2(lAlong * 0.18, lAcross * 0.38) + vec2(8.4, 5.2));
   float lRaw1 = vnoise1(vec2(lAlong * 0.30 + lWarp * 0.95, lAcross * 0.82));
@@ -214,8 +226,8 @@ void main() {
   vec3 sunRight = normalize(cross(vec3(0.0, 1.0, 0.0), L) + vec3(0.0001, 0.0, 0.0));
   vec3 sunUp = cross(L, sunRight);
   float rayAng = atan(dot(dir, sunUp), dot(dir, sunRight));
-  float shaft1 = 0.5 + 0.5 * sin(rayAng * 6.5 + uTime * 0.065);
-  float shaft2 = 0.5 + 0.5 * sin(rayAng * 12.0 - uTime * 0.045 + 1.3);
+  float shaft1 = 0.5 + 0.5 * sin(rayAng * 6.5 + uTime * 0.14);
+  float shaft2 = 0.5 + 0.5 * sin(rayAng * 12.0 - uTime * 0.095 + 1.3);
   float shafts = pow(clamp(shaft1 * 0.62 + shaft2 * 0.38, 0.0, 1.0), 1.65)
     * pow(sunCos, 2.2)
     * (1.0 - cirrusDensity * 0.45)
@@ -321,11 +333,13 @@ void main() {
   vec3 obsidianShadow = vec3(0.0145, 0.0180, 0.0285);
   vec3 obsidianWarm   = vec3(0.0360, 0.0225, 0.0175);
 
+  // Living dawn cloud-shadow & golden sun-break drift gliding across Auyan-tepuy's cliff contours!
+  float dawnCloudLight = evalDawnCloudLight(vWorldPos.xz, uTime);
   float elevSun = smoothstep(2.0, 13.5, vWorldPos.y + ndotl * 4.5);
-  float sunFace = clamp(smoothstep(-0.18, 0.68, dot(N, L)) * elevSun, 0.0, 1.0);
+  float sunFace = clamp(smoothstep(-0.18, 0.68, dot(N, L)) * elevSun * dawnCloudLight, 0.0, 1.0);
 
   vec3 body = mix(obsidianCore, obsidianShadow, clamp(N.y * 0.35 + ridge * 0.28, 0.0, 1.0));
-  body = mix(body, obsidianWarm, sunFace * (0.42 + 0.36 * cliffMask));
+  body = mix(body, obsidianWarm, sunFace * (0.44 + 0.38 * cliffMask));
 
   // Restrained architectural Fresnel silhouette edge
   float fres = pow(max(1.0 - ndotv, 0.0), 4.2);
@@ -359,8 +373,9 @@ void main() {
   vec3 minorCol = mix(coolSteelMinor, warmGoldMinor, sunFace);
   vec3 majorCol = mix(coolSteelMajor, warmGoldMajor, sunFace);
 
+  float lightBreath = 0.84 + 0.26 * dawnCloudLight;
   vec3 fallsTint = vec3(1.05, 0.62, 0.26) * fallsProx * 0.34;
-  vec3 contourGlow = minorCol * minorAmt + majorCol * majorAmt + fallsTint * (minorAmt * 0.45 + majorAmt * 0.85 + 0.05);
+  vec3 contourGlow = (minorCol * minorAmt + majorCol * majorAmt) * lightBreath + fallsTint * (minorAmt * 0.45 + majorAmt * 0.85 + 0.05);
 
   // Expanding luminous concentric water ripples + winding Rio Churun outflow on the canyon floor!
   float plungeR = length(vWorldPos.xz - uPlungePos.xz);
@@ -461,9 +476,11 @@ void main() {
   vec2 sXZ = normalize(L.xz + vec2(0.0001));
   float azWarm = pow(max(dot(dXZ, sXZ), 0.0), 1.85);
 
+  // Living dawn cloud-shadows & sun-breaks gliding continuously across all 360-deg valleys & sister tepuys!
+  float dawnCloudLight = evalDawnCloudLight(vWorldPos.xz, uTime);
   float ndotl = max(dot(N, L), 0.0);
   float slope = 1.0 - clamp(N.y, 0.0, 1.0);
-  float sunFace = clamp(smoothstep(-0.15, 0.65, dot(N, L)) * smoothstep(0.6, 8.5, vWorldPos.y + ndotl * 3.5), 0.0, 1.0);
+  float sunFace = clamp(smoothstep(-0.15, 0.65, dot(N, L)) * smoothstep(0.6, 8.5, vWorldPos.y + ndotl * 3.5) * dawnCloudLight, 0.0, 1.0);
 
   // 1. Sleek obsidian-indigo valley & sister-tepuy volume (matches Auyan-tepuy identically!)
   vec3 valleyDark  = vec3(0.0088, 0.0110, 0.0185);
@@ -501,7 +518,7 @@ void main() {
   vec3 cMinor = mix(coolMinor, warmMinor, clamp(sunFace * 0.78 + azWarm * 0.25 + mistCurrent * 0.14, 0.0, 1.0));
   vec3 cMajor = mix(coolMajor, warmMajor, clamp(sunFace * 0.78 + azWarm * 0.28 + mistCurrent * 0.12, 0.0, 1.0));
 
-  float breath = 0.84 + 0.34 * mistCurrent;
+  float breath = (0.76 + 0.36 * mistCurrent) * (0.78 + 0.38 * dawnCloudLight);
   vec3 topoLines =
     (cMinor * minorLine * minorDistFade * (0.24 + 0.34 * cliffBoost) +
      cMajor * majorLine * (0.58 + 0.46 * cliffBoost)) * contourVis * breath;
@@ -874,90 +891,157 @@ void main() {
 `;
 
 // ============================================================================
-// 8. HIGHLAND TEPUY SWIFTS (VENCEJOS — ~26 ORIGAMI-WING GLIDING SILHOUETTES)
+// 8. 3D OROGRAPHIC CANYON MIST VEILS (NEBLINA DRIFTING AROUND TEPUY & VALLEYS)
 // ============================================================================
-export const SWIFTS_VERT = /* glsl */ `
-attribute float aWing;        // 0 = body/spine, 0.52 = inner wing, 1.0 = outer swept tip
-attribute vec3 aOrbitCenter;
-attribute vec4 aOrbitRadii;   // x=rx, y=ry, z=rz, w=angularSpeed
-attribute vec4 aOrbitPhase;   // x=startAngle, y=flapPhase, z=scale, w=bankSign
-
+export const MIST_VEIL_VERT = /* glsl */ `
+attribute vec4 aMist; // x = phase, y = driftSpeed, z = warmthBias, w = opacityScale
 uniform float uTime;
-uniform vec3 uSunDir;
 
-varying float vWing;
-varying float vSunGlint;
-varying float vDistFade;
+varying vec2 vUv;
+varying vec3 vWorldPos;
+varying vec3 vNormal;
+varying vec4 vMist;
 
 void main() {
-  float rx = aOrbitRadii.x;
-  float ry = aOrbitRadii.y;
-  float rz = aOrbitRadii.z;
-  float spd = aOrbitRadii.w;
-
-  float ang = aOrbitPhase.x + uTime * spd;
-  float flapPhase = aOrbitPhase.y;
-  float scale = aOrbitPhase.z;
-  float bankSign = aOrbitPhase.w;
-
-  // Smooth elliptical thermal orbit position & exact analytic forward velocity tangent
-  vec3 centerPos = aOrbitCenter + vec3(
-    cos(ang) * rx,
-    sin(ang * 2.0 + flapPhase) * ry,
-    sin(ang) * rz
-  );
-  vec3 vel = vec3(
-    -sin(ang) * rx * spd,
-    cos(ang * 2.0 + flapPhase) * 2.0 * ry * spd,
-    cos(ang) * rz * spd
-  );
-  vec3 fwd = normalize(vel + vec3(0.0001));
-  vec3 worldUp = vec3(0.0, 1.0, 0.0);
-  vec3 right0 = normalize(cross(worldUp, fwd) + vec3(0.0001, 0.0, 0.0));
-  vec3 up0 = normalize(cross(fwd, right0));
-
-  // Authentic inward banking roll into the thermal turn
-  float bank = bankSign * (0.28 + 0.14 * sin(ang + flapPhase));
-  float cb = cos(bank);
-  float sb = sin(bank);
-  vec3 right = right0 * cb + up0 * sb;
-  vec3 up = up0 * cb - right0 * sb;
-
-  // Real swift flight rhythm: 3 crisp beats then long effortless thermal glide!
-  float cycle = fract(uTime * 0.26 + flapPhase * 0.159);
-  float flapBurst = smoothstep(0.0, 0.05, cycle) * (1.0 - smoothstep(0.24, 0.34, cycle));
-  float flapWave = sin(uTime * 11.5 + flapPhase * 3.0) * flapBurst;
-  float soarCurve = 0.08 * sin(uTime * 0.9 + flapPhase);
-
-  vec3 local = position * scale;
-  local.y += (flapWave * 0.38 + soarCurve) * aWing * scale;
-
-  vec3 wp = centerPos + right * local.x + up * local.y + fwd * local.z;
-  vec4 mv = viewMatrix * vec4(wp, 1.0);
-  gl_Position = projectionMatrix * mv;
-
-  vWing = aWing;
-  vec3 L = normalize(uSunDir);
-  vSunGlint = clamp(max(dot(up, L), 0.0) * 0.7 + max(dot(fwd, L), 0.0) * 0.45, 0.0, 1.0);
-  float dist = max(-mv.z, 1.0);
-  vDistFade = smoothstep(8.0, 20.0, dist) * (1.0 - smoothstep(95.0, 145.0, dist));
+  vUv = uv;
+  vMist = aMist;
+  vec3 p = position;
+  // Subtle organic vertical thermal breathing as mist glides across the canyon
+  p.y += sin(uv.x * 6.28318 - uTime * (0.35 + aMist.y * 4.0) + aMist.x * 12.56) * 0.48;
+  vec4 wp = modelMatrix * vec4(p, 1.0);
+  vWorldPos = wp.xyz;
+  vNormal = normalize(mat3(modelMatrix) * normal);
+  gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
 
-export const SWIFTS_FRAG = /* glsl */ `
+export const MIST_VEIL_FRAG = /* glsl */ `
 precision highp float;
-varying float vWing;
-varying float vSunGlint;
-varying float vDistFade;
+uniform float uTime;
+uniform vec3 uSunDir;
+
+varying vec2 vUv;
+varying vec3 vWorldPos;
+varying vec3 vNormal;
+varying vec4 vMist;
 
 ${GLSL_COMMON}
 
 void main() {
-  // Crisp minimalist dark silhouette catching a golden sunrise glint along swept wingtips!
-  vec3 darkBody = vec3(0.018, 0.022, 0.036);
-  vec3 goldEdge = vec3(1.42, 0.84, 0.36);
-  vec3 col = mix(darkBody, goldEdge, clamp(vWing * (0.38 + 0.62 * vSunGlint), 0.0, 1.0));
+  float phase = vMist.x;
+  float speed = vMist.y;
+  float warmthBias = vMist.z;
+  float opacityScale = vMist.w;
+
+  // C-infinity cosine-bell veil envelope (exact zero slope at all 4 edges -> ZERO visible sheet outline!)
+  float maskU = pow(max(sin(vUv.x * 3.14159265), 0.0), 2.1);
+  float maskV = pow(max(sin(vUv.y * 3.14159265), 0.0), 2.6);
+  float env = maskU * maskV;
+
+  // Flowing multi-scale wispy cloud texture scrolling endlessly along the 3D canyon arc
+  float flowU = vUv.x * 4.2 - uTime * (speed * 5.2) + phase * 11.3;
+  float warp = vnoise1(vec2(flowU * 0.55, vUv.y * 1.9 + phase * 7.1));
+  float n1 = vnoise1(vec2(flowU + warp * 1.25, vUv.y * 2.6 - warp * 0.60));
+  float n2 = vnoise1(vec2(flowU * 2.3 - warp * 0.80, vUv.y * 4.8 + uTime * 0.05));
+  float wisp = smoothstep(0.36, 0.84, n1 * 0.62 + n2 * 0.38);
+
+  // Soft grazing fade so edge-on angles dissolve naturally instead of reading as thin planes
+  vec3 V = normalize(cameraPosition - vWorldPos);
+  float camDist = length(cameraPosition - vWorldPos);
+  float ndotv = abs(dot(normalize(vNormal), V));
+  float viewSoft = smoothstep(0.10, 0.42, ndotv);
+  float distFade = smoothstep(14.0, 28.0, camDist) * (1.0 - smoothstep(120.0, 178.0, camDist));
+
+  // Coherent dawn sun-break illumination + warm sunrise glow on eastern canyon flanks
+  vec3 L = normalize(uSunDir);
+  float dawnLight = evalDawnCloudLight(vWorldPos.xz, uTime);
+  vec2 dXZ = normalize(vWorldPos.xz - vec2(-2.0, -11.0) + vec2(0.0001));
+  vec2 sXZ = normalize(L.xz + vec2(0.0001));
+  float sunSide = clamp(smoothstep(-0.35, 0.85, dot(dXZ, sXZ)) * 0.65 + warmthBias * 0.35, 0.0, 1.0);
+
+  vec3 mistShadow = vec3(0.115, 0.105, 0.165);
+  vec3 mistRose   = vec3(0.560, 0.275, 0.250);
+  vec3 mistGold   = vec3(1.380, 0.820, 0.440);
+  vec3 col = mix(mistShadow, mistRose, smoothstep(0.05, 0.58, sunSide));
+  col = mix(col, mistGold, smoothstep(0.45, 1.0, sunSide) * clamp(dawnLight * 0.85, 0.4, 1.1));
+
+  float alpha = env * wisp * viewSoft * distFade * opacityScale * 0.34;
   vec3 srgb = linearToSrgb(acesFilm(col));
-  gl_FragColor = vec4(srgb, clamp(vDistFade * 0.94, 0.0, 1.0));
+  gl_FragColor = vec4(srgb, clamp(alpha, 0.0, 0.36));
+}
+`;
+
+// ============================================================================
+// 9. AERODYNAMIC THERMAL WIND STREAMLINES ("LIVING INSTRUMENT" EDITION)
+// ============================================================================
+export const WIND_STREAM_VERT = /* glsl */ `
+attribute vec4 aStream; // x = phase, y = speed, z = warmthBias, w = tierWeight
+varying vec2 vUv;
+varying vec3 vWorldPos;
+varying vec4 vStream;
+
+void main() {
+  vUv = uv;
+  vStream = aStream;
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorldPos = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`;
+
+export const WIND_STREAM_FRAG = /* glsl */ `
+precision highp float;
+uniform float uTime;
+uniform float uDatumY;
+uniform float uPulseYs[6];
+uniform float uPulseStrs[6];
+
+varying vec2 vUv;
+varying vec3 vWorldPos;
+varying vec4 vStream;
+
+${GLSL_COMMON}
+
+void main() {
+  float phase = vStream.x;
+  float speed = vStream.y;
+  float warmthBias = vStream.z;
+  float tierWeight = vStream.w;
+
+  // Taper smoothly at both streamline endpoints & across ribbon width for etched-glass hairline feel
+  float endFade = smoothstep(0.0, 0.14, vUv.x) * (1.0 - smoothstep(0.84, 1.0, vUv.x));
+  float crossProfile = 1.0 - abs(vUv.y * 2.0 - 1.0);
+  float crossLine = smoothstep(0.0, 0.72, crossProfile);
+
+  // Two staggered gliding comet-like air-current pulses flowing cleanly along each aerodynamic curve
+  float p1 = fract(vUv.x * 1.10 - uTime * speed + phase);
+  float head1 = smoothstep(0.0, 0.045, p1) * exp(clamp(-p1 * 5.6, -20.0, 0.0));
+  float p2 = fract(vUv.x * 1.10 - uTime * (speed * 0.92) + phase + 0.52);
+  float head2 = smoothstep(0.0, 0.045, p2) * exp(clamp(-p2 * 6.4, -20.0, 0.0)) * 0.76;
+  float pulse = clamp(head1 + head2, 0.0, 1.0);
+
+  // Whisper-quiet ghost rail underneath so the aerodynamic curvature reads like a cartographic instrument
+  float ghostRail = 0.052;
+
+  float camDist = length(cameraPosition - vWorldPos);
+  float distFade = smoothstep(10.0, 22.0, camDist) * (1.0 - smoothstep(115.0, 168.0, camDist));
+  float dawnLight = evalDawnCloudLight(vWorldPos.xz, uTime);
+
+  vec3 coolAir = vec3(0.36, 0.54, 0.82);
+  vec3 warmAir = vec3(1.42, 0.86, 0.40);
+  vec3 col = mix(coolAir, warmAir, clamp(warmthBias * dawnLight * 0.85, 0.0, 1.0));
+
+  // Delicate Lacquer Crimson (#C8102E) glint where the interactive elevation datum or Space pulses sweep through!
+  float pulseWaveHit = 0.0;
+  for (int i = 0; i < 6; i++) {
+    pulseWaveHit += exp(clamp(-abs(vWorldPos.y - uPulseYs[i]) * 1.25, -20.0, 0.0)) * uPulseStrs[i];
+  }
+  float cursorHit = exp(clamp(-abs(vWorldPos.y - uDatumY) * 2.0, -20.0, 0.0)) * 0.24;
+  float crimsonHit = clamp(cursorHit + pulseWaveHit * 0.95, 0.0, 1.0);
+  col = mix(col, vec3(1.55, 0.04, 0.10), crimsonHit);
+
+  float alpha = endFade * crossLine * distFade * tierWeight * (ghostRail + pulse * 0.68 + crimsonHit * 0.26);
+  vec3 srgb = linearToSrgb(acesFilm(col));
+  gl_FragColor = vec4(srgb, clamp(alpha, 0.0, 0.78));
 }
 `;

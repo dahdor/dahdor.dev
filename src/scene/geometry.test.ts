@@ -4,10 +4,11 @@ import {
   buildConnectedWaterfallRibbon,
   buildHorizonBasin,
   buildLidarCloud,
-  buildSwiftsGeometry,
+  buildOrographicMistVeils,
   buildTepuyGeometry,
   buildThermalMotes,
   buildWaterfallParticles,
+  buildWindStreamlines,
   evaluateConnectedWaterfallPath,
   evaluateRimDistance,
   FALLS_BASE_Y,
@@ -23,11 +24,12 @@ import {
   BASIN_FRAG,
   FALLS_FRAG,
   LIDAR_FRAG,
+  MIST_VEIL_FRAG,
   MOTES_FRAG,
   SKY_FRAG,
-  SWIFTS_FRAG,
   TEPUY_FRAG,
   WATERFALL_RIBBON_FRAG,
+  WIND_STREAM_FRAG,
 } from './shaders';
 import {
   allocateCrimsonPulseSlot,
@@ -140,15 +142,18 @@ describe('Topographic Monument (Direction C) geometry & shader invariants', () =
     }
   });
 
-  test('living environment builds 420 thermal updraft motes & 26 instanced highland swifts', () => {
+  test('living environment builds 420 thermal motes, 3D orographic mist veils, and SDF-deflected wind streamlines', () => {
     const motes = buildThermalMotes(420);
     expect(motes.attributes.position.count).toBe(420);
     expect(motes.attributes.aMote.count).toBe(420);
 
-    const swifts = buildSwiftsGeometry(26);
-    expect(swifts.instanceCount).toBe(26);
-    expect(swifts.attributes.position.count).toBe(12);
-    expect(swifts.attributes.aOrbitCenter.count).toBe(26);
+    const mist = buildOrographicMistVeils();
+    expect(mist.attributes.position.count).toBeGreaterThan(1500);
+    expect(mist.attributes.aMist.count).toBe(mist.attributes.position.count);
+
+    const streams = buildWindStreamlines(36);
+    expect(streams.attributes.position.count).toBeGreaterThan(3000);
+    expect(streams.attributes.aStream.count).toBe(streams.attributes.position.count);
   });
 
   test('single-pass GPU draw-call budget & ANGLE WebGL2 shader guards hold', () => {
@@ -161,7 +166,8 @@ describe('Topographic Monument (Direction C) geometry & shader invariants', () =
       WATERFALL_RIBBON_FRAG,
       FALLS_FRAG,
       MOTES_FRAG,
-      SWIFTS_FRAG,
+      MIST_VEIL_FRAG,
+      WIND_STREAM_FRAG,
     ];
     for (const src of frags) {
       expect(src).not.toMatch(/\bisnan\s*\(/);
