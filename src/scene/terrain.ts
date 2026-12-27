@@ -19,7 +19,7 @@ function noise2(x: number, y: number): number {
   return (a + (b - a) * ux) * (1.0 - uy) + (c + (d - c) * ux) * uy;
 }
 
-export function fbm2(x: number, y: number, octaves = 5): number {
+function fbm2(x: number, y: number, octaves = 5): number {
   let v = 0;
   let amp = 0.5;
   let freq = 1.0;
@@ -540,7 +540,6 @@ export function buildConnectedWaterfallRibbon(
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setAttribute('aLayer', new THREE.Float32BufferAttribute(layers, 1));
   geo.setIndex(indices);
-  geo.computeVertexNormals();
   return geo;
 }
 

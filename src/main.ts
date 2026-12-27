@@ -1,5 +1,5 @@
 import './styles/main.css';
-import { applyLang, detectInitialLang, type Lang, saveLang } from './i18n/copy';
+import { applyLang, COPY, detectInitialLang, type Lang, saveLang } from './i18n/copy';
 import { AuyanScene } from './scene/AuyanScene';
 
 let currentLang: Lang = detectInitialLang();
@@ -16,6 +16,9 @@ if (canvas) {
       onFirstInteract: () => {
         orbitHint?.classList.add('is-hidden');
       },
+      onContextLost: () => {
+        if (fallback) fallback.hidden = false;
+      },
     });
   } catch {
     if (fallback) fallback.hidden = false;
@@ -29,7 +32,7 @@ brandBtn?.addEventListener('click', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
-  if (e.code !== 'Space') return;
+  if (e.code !== 'Space' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
   const active = document.activeElement;
   const isInteractive =
     active instanceof HTMLButtonElement ||
@@ -51,7 +54,16 @@ langBtn?.addEventListener('click', (e) => {
 });
 
 const emailBtn = document.getElementById('nav-email') as HTMLButtonElement | null;
+const emailLabel = emailBtn?.querySelector<HTMLElement>('.email-label') ?? null;
+const emailCopied = emailBtn?.querySelector<HTMLElement>('.email-copied') ?? null;
+const copyStatus = document.getElementById('copy-status');
 let copyTimer = 0;
+
+function openMailto(email: string): void {
+  const link = document.createElement('a');
+  link.href = `mailto:${email}`;
+  link.click();
+}
 
 async function handleEmailClick(e: MouseEvent): Promise<void> {
   if (!emailBtn) return;
@@ -67,12 +79,18 @@ async function handleEmailClick(e: MouseEvent): Promise<void> {
   }
 
   if (!copied) {
-    window.location.href = `mailto:${email}`;
+    openMailto(email);
   } else {
     emailBtn.classList.add('is-copied');
+    emailLabel?.setAttribute('aria-hidden', 'true');
+    emailCopied?.removeAttribute('aria-hidden');
+    if (copyStatus) copyStatus.textContent = COPY[currentLang].copied;
     window.clearTimeout(copyTimer);
     copyTimer = window.setTimeout(() => {
       emailBtn.classList.remove('is-copied');
+      emailLabel?.removeAttribute('aria-hidden');
+      emailCopied?.setAttribute('aria-hidden', 'true');
+      if (copyStatus) copyStatus.textContent = '';
     }, 1800);
   }
 
@@ -83,6 +101,6 @@ emailBtn?.addEventListener('click', (e) => {
   void handleEmailClick(e);
 });
 
-window.addEventListener('beforeunload', () => {
-  scene?.dispose();
+window.addEventListener('pagehide', (e) => {
+  if (!e.persisted) scene?.dispose();
 });

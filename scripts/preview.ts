@@ -7,7 +7,15 @@ const server = Bun.serve({
   hostname: '127.0.0.1',
   port,
   async fetch(req) {
-    const { pathname } = new URL(req.url);
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return new Response('Method Not Allowed', { status: 405 });
+    }
+    let pathname: string;
+    try {
+      pathname = decodeURIComponent(new URL(req.url).pathname);
+    } catch {
+      return new Response('Bad Request', { status: 400 });
+    }
     const rel = pathname === '/' ? '/index.html' : pathname;
     const candidate = resolve(distRoot, `.${rel}`);
     if (candidate.startsWith(distRoot + sep)) {

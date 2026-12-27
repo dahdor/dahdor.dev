@@ -30,7 +30,7 @@ void main() {
   float crimson = clamp(cursorNear + pulseNearSum * 1.15, 0.0, 1.0);
 
   float shimmer = 0.78 + 0.22 * sin(uTime * (1.2 + phase * 1.4) + phase * 62.8318);
-  float kindAlpha = kind < 0.5 ? 0.92 : (kind < 1.5 ? 0.78 : (kind < 2.5 ? 0.84 : 0.48));
+  float kindAlpha = kind < 0.5 ? 0.92 : (kind < 1.5 ? 0.78 : 0.48);
 
   vSunFactor = sunFactor;
   vCrimson = crimson;

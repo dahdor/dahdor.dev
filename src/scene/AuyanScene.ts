@@ -46,6 +46,7 @@ export const DRAW_CALL_COUNT = 8;
 
 export interface AuyanSceneOptions {
   onFirstInteract?: () => void;
+  onContextLost?: () => void;
 }
 
 export class AuyanScene {
@@ -63,10 +64,13 @@ export class AuyanScene {
   private readonly pulseStrsUniform = { value: new Float32Array(MAX_CONCURRENT_PULSES) };
   private readonly uniformsToTick: Array<{ uTime: { value: number } }> = [];
   private readonly disposables: Array<{ dispose(): void }> = [];
+  private readonly safeCameraPos = new THREE.Vector3();
   private readonly onFirstInteract?: () => void;
+  private readonly onContextLost?: () => void;
 
   private rafId = 0;
   private startTime = performance.now();
+  private lastFrameMs = this.startTime;
   private readonly pulseStartsSec: number[] = [0.25, -100, -100, -100, -100, -100];
   private lastPulseFiredSec = 0.25;
   private disposed = false;
@@ -88,6 +92,7 @@ export class AuyanScene {
   constructor(canvas: HTMLCanvasElement, options?: AuyanSceneOptions) {
     this.canvas = canvas;
     this.onFirstInteract = options?.onFirstInteract;
+    this.onContextLost = options?.onContextLost;
 
     const gl = canvas.getContext('webgl2', {
       antialias: true,
@@ -133,7 +138,7 @@ export class AuyanScene {
     this.buildOrographicMistLayer();
 
     this.bindEvents();
-    this.updateCamera(0);
+    this.updateCamera(0, 1 / 60);
     this.tick();
   }
 
@@ -356,10 +361,12 @@ export class AuyanScene {
   private bindEvents(): void {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('pointermove', this.handlePointerMove);
-    window.addEventListener('pointerup', this.handlePointerUp);
-    window.addEventListener('pointercancel', this.handlePointerUp);
+    window.addEventListener('pointerup', this.handlePointerEnd);
+    window.addEventListener('pointercancel', this.handlePointerEnd);
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
+    this.canvas.addEventListener('lostpointercapture', this.handleLostPointerCapture);
     this.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
+    this.canvas.addEventListener('webglcontextlost', this.handleContextLost);
   }
 
   private readonly handleResize = (): void => {
@@ -377,7 +384,23 @@ export class AuyanScene {
     this.renderer.setSize(w, h, false);
   };
 
+  private resetDragState(): void {
+    if (this.activePointerId !== null) {
+      try {
+        if (this.canvas.hasPointerCapture(this.activePointerId)) {
+          this.canvas.releasePointerCapture(this.activePointerId);
+        }
+      } catch {
+        // Ignore if capture was already released by the browser.
+      }
+    }
+    this.isDragging = false;
+    this.activePointerId = null;
+    this.canvas.classList.remove('dragging');
+  }
+
   private readonly handlePointerDown = (e: PointerEvent): void => {
+    if (this.isDragging) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     this.isDragging = true;
     this.activePointerId = e.pointerId;
@@ -385,15 +408,21 @@ export class AuyanScene {
     this.lastClientY = e.clientY;
     this.dragTravelPx = 0;
     this.canvas.classList.add('dragging');
-    this.canvas.setPointerCapture(e.pointerId);
+    try {
+      this.canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore environments where pointer capture is unavailable.
+    }
     this.markInteracted();
   };
 
   private readonly handlePointerMove = (e: PointerEvent): void => {
-    const w = Math.max(window.innerWidth, 1);
-    const h = Math.max(window.innerHeight, 1);
-    this.pointerX = (e.clientX / w - 0.5) * 2.0;
-    this.pointerY = (e.clientY / h - 0.5) * 2.0;
+    if (e.pointerType === 'mouse') {
+      const w = Math.max(window.innerWidth, 1);
+      const h = Math.max(window.innerHeight, 1);
+      this.pointerX = (e.clientX / w - 0.5) * 2.0;
+      this.pointerY = (e.clientY / h - 0.5) * 2.0;
+    }
 
     if (!this.isDragging || e.pointerId !== this.activePointerId) return;
     const dx = e.clientX - this.lastClientX;
@@ -411,25 +440,41 @@ export class AuyanScene {
     );
   };
 
-  private readonly handlePointerUp = (e: PointerEvent): void => {
+  private readonly handlePointerEnd = (e: PointerEvent): void => {
     if (!this.isDragging || e.pointerId !== this.activePointerId) return;
-    const wasClick = this.dragTravelPx < 6;
-    this.isDragging = false;
-    this.activePointerId = null;
-    this.canvas.classList.remove('dragging');
+    const wasClick = e.type === 'pointerup' && this.dragTravelPx < 6;
+    this.resetDragState();
     if (wasClick) {
       this.triggerCrimsonPulse();
     }
   };
 
+  private readonly handleLostPointerCapture = (e: PointerEvent): void => {
+    if (this.isDragging && e.pointerId === this.activePointerId) {
+      this.resetDragState();
+    }
+  };
+
   private readonly handleWheel = (e: WheelEvent): void => {
     e.preventDefault();
+    const scale =
+      e.deltaMode === WheelEvent.DOM_DELTA_LINE
+        ? 16
+        : e.deltaMode === WheelEvent.DOM_DELTA_PAGE
+          ? 100
+          : 1;
     this.desired.distance = THREE.MathUtils.clamp(
-      this.desired.distance + e.deltaY * 0.022,
+      this.desired.distance + e.deltaY * scale * 0.022,
       ORBIT_BOUNDS.minDistance,
       ORBIT_BOUNDS.maxDistance,
     );
     this.markInteracted();
+  };
+
+  private readonly handleContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.dispose();
+    this.onContextLost?.();
   };
 
   private updateDatumUniforms(elapsedSec: number): void {
@@ -444,14 +489,16 @@ export class AuyanScene {
     });
   }
 
-  private updateCamera(elapsedSec: number): void {
-    const damp = 0.075;
-    this.current.azimuth += (this.desired.azimuth - this.current.azimuth) * damp;
-    this.current.elevation += (this.desired.elevation - this.current.elevation) * damp;
-    this.current.distance += (this.desired.distance - this.current.distance) * damp;
+  private updateCamera(elapsedSec: number, dtSec: number): void {
+    // Frame-rate-independent exponential damping (matches 0.075 / 0.045 per-frame feel at 60Hz).
+    const orbitAlpha = 1.0 - Math.exp(-4.7 * dtSec);
+    const pointerAlpha = 1.0 - Math.exp(-2.8 * dtSec);
+    this.current.azimuth += (this.desired.azimuth - this.current.azimuth) * orbitAlpha;
+    this.current.elevation += (this.desired.elevation - this.current.elevation) * orbitAlpha;
+    this.current.distance += (this.desired.distance - this.current.distance) * orbitAlpha;
 
-    this.dampedPointerX += (this.pointerX - this.dampedPointerX) * 0.045;
-    this.dampedPointerY += (this.pointerY - this.dampedPointerY) * 0.045;
+    this.dampedPointerX += (this.pointerX - this.dampedPointerX) * pointerAlpha;
+    this.dampedPointerY += (this.pointerY - this.dampedPointerY) * pointerAlpha;
 
     const breatheAz = Math.sin(elapsedSec * 0.14) * 0.016;
     const breatheEl = Math.cos(elapsedSec * 0.11) * 0.005;
@@ -462,8 +509,8 @@ export class AuyanScene {
       ORBIT_BOUNDS.minElevation,
       ORBIT_BOUNDS.maxRenderElevation,
     );
-    const safePos = resolveSafeCameraPosition(this.lookTarget, az, el, this.current.distance);
-    this.camera.position.copy(safePos);
+    resolveSafeCameraPosition(this.lookTarget, az, el, this.current.distance, this.safeCameraPos);
+    this.camera.position.copy(this.safeCameraPos);
     this.camera.lookAt(this.lookTarget);
   }
 
@@ -471,25 +518,33 @@ export class AuyanScene {
     if (this.disposed) return;
     this.rafId = window.requestAnimationFrame(this.tick);
 
-    const elapsed = (performance.now() - this.startTime) * 0.001;
+    const nowMs = performance.now();
+    const dtSec = Math.min(Math.max((nowMs - this.lastFrameMs) * 0.001, 0.001), 0.1);
+    this.lastFrameMs = nowMs;
+
+    const elapsed = (nowMs - this.startTime) * 0.001;
     for (const u of this.uniformsToTick) {
       u.uTime.value = elapsed;
     }
 
-    this.updateCamera(elapsed);
+    this.updateCamera(elapsed, dtSec);
     this.updateDatumUniforms(elapsed);
     this.renderer.render(this.scene, this.camera);
   };
 
   public dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
     window.cancelAnimationFrame(this.rafId);
+    this.resetDragState();
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('pointermove', this.handlePointerMove);
-    window.removeEventListener('pointerup', this.handlePointerUp);
-    window.removeEventListener('pointercancel', this.handlePointerUp);
+    window.removeEventListener('pointerup', this.handlePointerEnd);
+    window.removeEventListener('pointercancel', this.handlePointerEnd);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
+    this.canvas.removeEventListener('lostpointercapture', this.handleLostPointerCapture);
     this.canvas.removeEventListener('wheel', this.handleWheel);
+    this.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
 
     for (const resource of this.disposables) {
       resource.dispose();

@@ -119,7 +119,9 @@ void main() {
 
   vec3 sunRight = normalize(cross(vec3(0.0, 1.0, 0.0), L) + vec3(0.0001, 0.0, 0.0));
   vec3 sunUp = cross(L, sunRight);
-  float rayAng = atan(dot(dir, sunUp), dot(dir, sunRight));
+  float rayX = dot(dir, sunRight);
+  float rayY = dot(dir, sunUp);
+  float rayAng = atan(rayY, abs(rayX) + abs(rayY) < 0.0001 ? 1.0 : rayX);
   float shaft1 = 0.5 + 0.5 * sin(rayAng * 6.5 + uTime * 0.14);
   float shaft2 = 0.5 + 0.5 * sin(rayAng * 12.0 - uTime * 0.095 + 1.3);
   float shafts = pow(clamp(shaft1 * 0.62 + shaft2 * 0.38, 0.0, 1.0), 1.65)

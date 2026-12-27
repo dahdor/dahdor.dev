@@ -41,6 +41,7 @@ export function resolveSafeCameraPosition(
   az: number,
   el: number,
   dist: number,
+  out: THREE.Vector3 = new THREE.Vector3(),
 ): THREE.Vector3 {
   const sinAz = Math.sin(az);
   const cosAz = Math.cos(az);
@@ -75,5 +76,5 @@ export function resolveSafeCameraPosition(
   );
   cy = Math.max(cy, maxTerrainY + 3.8);
 
-  return new THREE.Vector3(cx, cy, cz);
+  return out.set(cx, cy, cz);
 }
