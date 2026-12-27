@@ -32,6 +32,12 @@ describe('GPU quality tiering & adaptive DPR controller', () => {
       hardwareConcurrency: 16,
     });
     expect(desktop.tier).toBe('high');
+
+    for (const profile of [potato, mobile, desktop]) {
+      expect(profile.maxDpr).toBeLessThanOrEqual(1.5);
+      expect(profile.minDpr).toBeGreaterThan(0);
+      expect(profile.minDpr).toBeLessThanOrEqual(profile.maxDpr);
+    }
   });
 
   test('AdaptiveDprController steps down under sustained slow frames and stays 1.0 at 60+ FPS', () => {

@@ -12,6 +12,9 @@ describe('i18n copy & locale resolution', () => {
       expect(COPY.en[key as keyof typeof COPY.en].trim().length).toBeGreaterThan(0);
       expect(COPY.es[key as keyof typeof COPY.es].trim().length).toBeGreaterThan(0);
     }
+
+    expect(COPY.en.title.startsWith('dahdor —')).toBe(true);
+    expect(COPY.es.title.startsWith('dahdor —')).toBe(true);
   });
 
   test('saved preference overrides browser locales', () => {
