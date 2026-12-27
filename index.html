@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0E0E10" />
+    <title>dahdor — Diego Hernández</title>
+    <meta
+      name="description"
+      content="Diego Hernández (dahdor) — Systems Engineer and Software Tech Lead in Caracas, Venezuela."
+    />
+    <meta property="og:title" content="dahdor — Diego Hernández" />
+    <meta
+      property="og:description"
+      content="Systems Engineer · Software Tech Lead · Caracas, Venezuela."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://dahdor.dev" />
+    <meta property="og:image" content="https://dahdor.dev/og-card.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://dahdor.dev/og-card.png" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <canvas id="scene-canvas" aria-label="Interactive 3D view of Auyán-tepuy and Salto Ángel at dawn"></canvas>
+
+    <!-- Subtle edge vignette for legibility over bright dawn horizon -->
+    <div class="vignette" aria-hidden="true"></div>
+
+    <!-- Whisper-clean translucent topbar -->
+    <header class="topbar" role="banner">
+      <button
+        id="brand-home"
+        class="brand-btn"
+        type="button"
+        aria-label="Recenter Auyán-tepuy view"
+        title="dahdor"
+      >
+        <img
+          src="/brand/lockup-dark.svg"
+          alt="ddr | dahdor"
+          class="brand-lockup"
+          width="148"
+          height="35"
+        />
+      </button>
+
+      <nav class="nav-actions" aria-label="Primary links">
+        <a
+          id="nav-cv"
+          class="nav-link"
+          href="/cv.pdf"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-i18n="cv"
+        >CV</a>
+
+        <a
+          id="nav-github"
+          class="nav-link"
+          href="https://github.com/dahdor"
+          target="_blank"
+          rel="noopener noreferrer"
+        >GitHub</a>
+
+        <button
+          id="nav-email"
+          class="nav-link email-btn"
+          type="button"
+          data-email="dahdxr@gmail.com"
+          aria-live="polite"
+        >
+          <span class="email-label" data-i18n="email">Email</span>
+          <span class="email-copied" data-i18n="copied" aria-hidden="true">Copied</span>
+        </button>
+
+        <span class="nav-sep" aria-hidden="true"></span>
+
+        <button
+          id="lang-toggle"
+          class="lang-btn"
+          type="button"
+          aria-label="Switch language"
+        >
+          <svg
+            class="globe-icon"
+            viewBox="0 0 24 24"
+            width="15"
+            height="15"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9.5" />
+            <path d="M2.8 12h18.4" />
+            <path d="M12 2.5a14 14 0 0 1 3.6 9.5 14 14 0 0 1-3.6 9.5 14 14 0 0 1-3.6-9.5A14 14 0 0 1 12 2.5z" />
+          </svg>
+          <span id="lang-code" class="lang-code">EN</span>
+        </button>
+      </nav>
+    </header>
+
+    <!-- Minimal bottom identity & real geographic anchor -->
+    <main class="hud-bottom">
+      <section class="identity" aria-label="Identity">
+        <h1 class="name">Diego Hernández</h1>
+        <p class="role" data-i18n="role">Systems Engineer · Software Tech Lead · Caracas</p>
+      </section>
+
+      <aside class="landmark" aria-label="Landmark metadata">
+        <p class="landmark-name">Auyán-tepuy · Salto Ángel</p>
+        <p class="landmark-coords">5°58′N 62°32′W · Venezuela</p>
+        <p id="orbit-hint" class="orbit-hint" data-i18n="hint">Drag to orbit</p>
+      </aside>
+    </main>
+
+    <!-- Accessible fallback if WebGL2 is unavailable -->
+    <div id="webgl-fallback" class="webgl-fallback" hidden>
+      <p data-i18n="fallback">WebGL2 is required for the live Auyán-tepuy view.</p>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
