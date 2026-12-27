@@ -47,6 +47,24 @@ vec3 evalSkyHorizon(vec3 dir, vec3 sunDir) {
   col += dawnGold * pow(azWarm, 1.55) * 0.44;
   return col;
 }
+
+// Shared winding Rio Churun outflow channel flowing out from Salto Angel's plunge pool across the basin
+// Styled as crisp cartographic double-bank hairlines + delicate shimmering downstream core (matches Topographic Monument!)
+float evalChurunRiverGlow(vec2 worldXZ, vec2 plungeXZ, float time) {
+  float dz = worldXZ.y - plungeXZ.y;
+  float forwardMask = smoothstep(0.6, 4.5, dz) * (1.0 - smoothstep(38.0, 88.0, dz));
+  // Graceful S-meander curving away from the bottom-right HUD label toward open canyon foreground
+  float centerX = plungeXZ.x - dz * 0.42 + sin(dz * 0.145) * 3.8 + sin(dz * 0.065 + 0.9) * 2.4;
+  float halfW = 0.55 + smoothstep(0.0, 42.0, dz) * 1.15;
+  float dist = abs(worldXZ.x - centerX);
+  float fw = max(fwidth(dist), 0.02);
+  // Crisp fwidth cartographic riverbank hairlines + subtle shimmering downstream current filaments
+  float bankLine = 1.0 - smoothstep(0.0, 1.55, abs(dist - halfW) / max(fw, 0.045));
+  float centerThread = 1.0 - smoothstep(0.0, 1.75, dist / max(fw * 1.3, 0.06));
+  float currentPulse = 0.55 + 0.45 * sin(dz * 0.72 - time * 1.35 + sin(worldXZ.x * 0.9) * 1.2);
+  float softFill = exp(clamp(-(dist * dist) / max(halfW * halfW * 0.75, 0.08), -20.0, 0.0)) * 0.24 * currentPulse;
+  return (bankLine * 0.52 + centerThread * 0.28 * currentPulse + softFill) * forwardMask;
+}
 `;
 
 // ============================================================================
@@ -254,14 +272,18 @@ void main() {
   vec3 fallsTint = vec3(1.05, 0.62, 0.26) * fallsProx * 0.34;
   vec3 contourGlow = minorCol * minorAmt + majorCol * majorAmt + fallsTint * (minorAmt * 0.45 + majorAmt * 0.85 + 0.05);
 
-  // Expanding luminous concentric water ripples on the canyon floor around Salto Angel's plunge pool!
+  // Expanding luminous concentric water ripples + winding Rio Churun outflow on the canyon floor!
   float plungeR = length(vWorldPos.xz - uPlungePos.xz);
-  float plungeFlat = smoothstep(0.35, 0.88, N.y) * smoothstep(10.0, 0.5, plungeR) * (1.0 - smoothstep(12.0, 16.0, vWorldPos.y));
+  float flatFloor = smoothstep(0.35, 0.88, N.y) * (1.0 - smoothstep(10.0, 14.5, vWorldPos.y));
+  float plungeFlat = flatFloor * smoothstep(10.0, 0.5, plungeR);
   float ripPhase = plungeR * 0.58 - uTime * 0.52;
   float ripFw = max(fwidth(ripPhase), 0.002);
   float ripRing = 1.0 - smoothstep(0.0, 1.8, abs(fract(ripPhase) - 0.5) / ripFw);
   float plungeGlow = exp(clamp(-plungeR * 0.34, -20.0, 0.0)) * 0.28;
-  vec3 plungeAccent = vec3(1.25, 0.86, 0.46) * (ripRing * 0.38 + plungeGlow) * plungeFlat;
+  float churunOutflow = evalChurunRiverGlow(vWorldPos.xz, uPlungePos.xz, uTime) * flatFloor;
+  vec3 plungeAccent =
+    vec3(1.25, 0.86, 0.46) * (ripRing * 0.38 + plungeGlow) * plungeFlat +
+    vec3(1.08, 0.70, 0.38) * churunOutflow * 0.34;
 
   // 3. Signature dahdor Lacquer Crimson (#C8102E) interactive elevation datum sweep + recenter pulse
   vec3 crimsonCore = vec3(1.28, 0.020, 0.055);
@@ -326,6 +348,8 @@ void main() {
 export const BASIN_FRAG = /* glsl */ `
 precision highp float;
 uniform vec3 uSunDir;
+uniform float uTime;
+uniform vec3 uPlungePos;
 uniform float uPulseProgs[6];
 uniform float uPulseStrs[6];
 
@@ -347,7 +371,7 @@ void main() {
   float r = vBasin.x;
   float tepuyMask = vBasin.y;
 
-  vec2 dXZ = normalize(vec2(vWorldPos.x + 2.5, vWorldPos.z + 10.5) + vec2(0.0001));
+  vec2 dXZ = normalize(vec2(vWorldPos.x + 2.0, vWorldPos.z + 11.0) + vec2(0.0001));
   vec2 sXZ = normalize(L.xz + vec2(0.0001));
   float azWarm = pow(max(dot(dXZ, sXZ), 0.0), 1.85);
 
@@ -363,14 +387,29 @@ void main() {
   float majorRing = 1.0 - smoothstep(0.0, 1.50, abs(fract(majorR - 0.5) - 0.5) / max(fwidth(majorR), 0.0001));
 
   // Delicate radial cartographic bearing hairlines every 30 degrees
-  float ang = atan(vWorldPos.z + 10.5, vWorldPos.x + 2.5);
+  float ang = atan(vWorldPos.z + 11.0, vWorldPos.x + 2.0);
   float rayCoord = ang * (6.0 / 3.14159265);
   float rayLine = 1.0 - smoothstep(0.0, 1.20, abs(fract(rayCoord - 0.5) - 0.5) / max(fwidth(rayCoord), 0.0001));
 
-  // Quietly receding distance falloff so rings read as architectural drafting, never stark stripes
+  // Animated trade-wind mist currents drifting lazily across the 360-degree Gran Sabana valley floor!
+  float w1 = sin(dot(vWorldPos.xz, vec2(0.036, 0.022)) - uTime * 0.24);
+  float w2 = sin(dot(vWorldPos.xz, vec2(-0.021, 0.034)) + uTime * 0.16);
+  float w3 = sin(dot(vWorldPos.xz, vec2(0.055, -0.042)) - uTime * 0.32 + w1 * 1.2);
+  float mistCurrent = smoothstep(-0.15, 0.92, w1 * 0.45 + w2 * 0.35 + w3 * 0.20);
+
+  // Quietly receding distance falloff + breathing trade-wind illumination on contour rings
   float floorFade = smoothstep(34.0, 52.0, r) * (1.0 - smoothstep(92.0, 152.0, r)) * (1.0 - tepuyMask * 0.90);
-  vec3 ringCol = mix(vec3(0.11, 0.15, 0.24), vec3(0.56, 0.28, 0.12), azWarm * 0.68);
-  vec3 floorLines = ringCol * (minorRing * 0.11 + majorRing * 0.28 + rayLine * 0.055) * floorFade;
+  vec3 ringCol = mix(vec3(0.11, 0.15, 0.24), vec3(0.62, 0.31, 0.13), clamp(azWarm * 0.68 + mistCurrent * 0.26, 0.0, 1.0));
+  float ringBreath = 0.78 + 0.56 * mistCurrent;
+  vec3 floorLines = ringCol * (minorRing * 0.12 + majorRing * 0.30 + rayLine * 0.055) * ringBreath * floorFade;
+
+  // Whisper-soft translucent dawn mist bands gliding over the dark valley floor
+  vec3 valleyMistTint = mix(vec3(0.030, 0.044, 0.072), vec3(0.24, 0.115, 0.058), azWarm * 0.78);
+  vec3 floorMist = valleyMistTint * mistCurrent * floorFade * 0.28;
+
+  // Winding Rio Churun outflow continuing smoothly across the basin floor
+  float basinRiver = evalChurunRiverGlow(vWorldPos.xz, uPlungePos.xz, uTime) * (1.0 - tepuyMask) * smoothstep(32.0, 44.0, r);
+  vec3 riverCol = vec3(1.05, 0.68, 0.36) * basinRiver * 0.32;
 
   // Outward Lacquer Crimson (#C8102E) radial ripples across concentric basin rings (6 concurrent waves)
   float rippleSum = 0.0;
@@ -391,7 +430,7 @@ void main() {
   vec3 ghostEdge = mix(vec3(0.16, 0.22, 0.34), vec3(0.76, 0.36, 0.16), azWarm * 0.80);
   vec3 ghostCol = ghostBody + ghostEdge * (distContour * 0.22 + silhouetteEdge * 0.24) * smoothstep(1.5, 6.5, vWorldPos.y);
 
-  vec3 color = mix(basinBase + floorLines + crimsonRipple, ghostCol, tepuyMask * 0.90);
+  vec3 color = mix(basinBase + floorMist + floorLines + riverCol + crimsonRipple, ghostCol, tepuyMask * 0.90);
 
   // Seamless atmospheric fade into exact SKY_FRAG horizon color at r -> 194 (ZERO horizon seam in 360 deg!)
   float horizonFade = smoothstep(88.0, 192.0, r);
@@ -678,5 +717,159 @@ void main() {
 
   vec3 srgb = linearToSrgb(acesFilm(col));
   gl_FragColor = vec4(srgb, clamp(puff * vAlpha, 0.0, 0.22));
+}
+`;
+
+// ============================================================================
+// 7. THERMAL UPDRAFT MOTES & GOLDEN DAWN AIR DRIFT (~420 FINE PARTICLES)
+// ============================================================================
+export const MOTES_VERT = /* glsl */ `
+attribute vec4 aMote; // x = phase, y = speed, z = size, w = warmthSeed
+uniform float uTime;
+uniform float uPixelRatio;
+uniform vec3 uSunDir;
+
+varying float vAlpha;
+varying float vWarmth;
+
+void main() {
+  float phase = aMote.x;
+  float speed = aMote.y;
+  float baseSize = aMote.z;
+  float warmthSeed = aMote.w;
+
+  float t = fract(phase + uTime * speed);
+  vec3 pos = position;
+  // Gentle upward thermal rise + soft sinusoidal canyon breeze eddies
+  float swayX = sin(uTime * 0.32 + phase * 31.4) * 2.8 + t * 5.2;
+  float swayZ = cos(uTime * 0.26 + warmthSeed * 25.1) * 2.4 - t * 2.8;
+  pos.x += swayX;
+  pos.y += (t - 0.5) * 11.0;
+  pos.z += swayZ;
+
+  vec4 wp = modelMatrix * vec4(pos, 1.0);
+  vec4 mv = viewMatrix * wp;
+  gl_Position = projectionMatrix * mv;
+
+  float lifeFade = smoothstep(0.0, 0.18, t) * (1.0 - smoothstep(0.76, 1.0, t));
+  float twinkle = 0.62 + 0.38 * sin(uTime * (1.6 + warmthSeed * 1.8) + phase * 62.83);
+  float dist = max(-mv.z, 1.0);
+  float distFade = smoothstep(6.0, 18.0, dist) * (1.0 - smoothstep(82.0, 125.0, dist));
+
+  // Sunlit eastern air motes glow warm dawn gold; shaded canyon motes read cool steel-silver
+  vec2 dXZ = normalize(wp.xz - vec2(-2.0, -11.0) + vec2(0.0001));
+  vec2 sXZ = normalize(uSunDir.xz + vec2(0.0001));
+  float sunSide = smoothstep(-0.35, 0.75, dot(dXZ, sXZ));
+  vWarmth = clamp(sunSide * 0.72 + warmthSeed * 0.28, 0.0, 1.0);
+  vAlpha = lifeFade * twinkle * distFade * 0.58;
+
+  gl_PointSize = clamp(baseSize * uPixelRatio * (76.0 / dist), 1.4, 4.4);
+}
+`;
+
+export const MOTES_FRAG = /* glsl */ `
+precision highp float;
+varying float vAlpha;
+varying float vWarmth;
+
+${GLSL_COMMON}
+
+void main() {
+  float r = length(gl_PointCoord - vec2(0.5));
+  float glow = exp(clamp(-r * r * 14.0, -20.0, 0.0)) * smoothstep(0.5, 0.05, r);
+  vec3 coolMote = vec3(0.42, 0.58, 0.85);
+  vec3 goldMote = vec3(1.52, 0.96, 0.44);
+  vec3 col = mix(coolMote, goldMote, vWarmth);
+  vec3 srgb = linearToSrgb(acesFilm(col));
+  gl_FragColor = vec4(srgb, clamp(glow * vAlpha, 0.0, 0.72));
+}
+`;
+
+// ============================================================================
+// 8. HIGHLAND TEPUY SWIFTS (VENCEJOS — ~26 ORIGAMI-WING GLIDING SILHOUETTES)
+// ============================================================================
+export const SWIFTS_VERT = /* glsl */ `
+attribute float aWing;        // 0 = body/spine, 0.52 = inner wing, 1.0 = outer swept tip
+attribute vec3 aOrbitCenter;
+attribute vec4 aOrbitRadii;   // x=rx, y=ry, z=rz, w=angularSpeed
+attribute vec4 aOrbitPhase;   // x=startAngle, y=flapPhase, z=scale, w=bankSign
+
+uniform float uTime;
+uniform vec3 uSunDir;
+
+varying float vWing;
+varying float vSunGlint;
+varying float vDistFade;
+
+void main() {
+  float rx = aOrbitRadii.x;
+  float ry = aOrbitRadii.y;
+  float rz = aOrbitRadii.z;
+  float spd = aOrbitRadii.w;
+
+  float ang = aOrbitPhase.x + uTime * spd;
+  float flapPhase = aOrbitPhase.y;
+  float scale = aOrbitPhase.z;
+  float bankSign = aOrbitPhase.w;
+
+  // Smooth elliptical thermal orbit position & exact analytic forward velocity tangent
+  vec3 centerPos = aOrbitCenter + vec3(
+    cos(ang) * rx,
+    sin(ang * 2.0 + flapPhase) * ry,
+    sin(ang) * rz
+  );
+  vec3 vel = vec3(
+    -sin(ang) * rx * spd,
+    cos(ang * 2.0 + flapPhase) * 2.0 * ry * spd,
+    cos(ang) * rz * spd
+  );
+  vec3 fwd = normalize(vel + vec3(0.0001));
+  vec3 worldUp = vec3(0.0, 1.0, 0.0);
+  vec3 right0 = normalize(cross(worldUp, fwd) + vec3(0.0001, 0.0, 0.0));
+  vec3 up0 = normalize(cross(fwd, right0));
+
+  // Authentic inward banking roll into the thermal turn
+  float bank = bankSign * (0.28 + 0.14 * sin(ang + flapPhase));
+  float cb = cos(bank);
+  float sb = sin(bank);
+  vec3 right = right0 * cb + up0 * sb;
+  vec3 up = up0 * cb - right0 * sb;
+
+  // Real swift flight rhythm: 3 crisp beats then long effortless thermal glide!
+  float cycle = fract(uTime * 0.26 + flapPhase * 0.159);
+  float flapBurst = smoothstep(0.0, 0.05, cycle) * (1.0 - smoothstep(0.24, 0.34, cycle));
+  float flapWave = sin(uTime * 11.5 + flapPhase * 3.0) * flapBurst;
+  float soarCurve = 0.08 * sin(uTime * 0.9 + flapPhase);
+
+  vec3 local = position * scale;
+  local.y += (flapWave * 0.38 + soarCurve) * aWing * scale;
+
+  vec3 wp = centerPos + right * local.x + up * local.y + fwd * local.z;
+  vec4 mv = viewMatrix * vec4(wp, 1.0);
+  gl_Position = projectionMatrix * mv;
+
+  vWing = aWing;
+  vec3 L = normalize(uSunDir);
+  vSunGlint = clamp(max(dot(up, L), 0.0) * 0.7 + max(dot(fwd, L), 0.0) * 0.45, 0.0, 1.0);
+  float dist = max(-mv.z, 1.0);
+  vDistFade = smoothstep(8.0, 20.0, dist) * (1.0 - smoothstep(95.0, 145.0, dist));
+}
+`;
+
+export const SWIFTS_FRAG = /* glsl */ `
+precision highp float;
+varying float vWing;
+varying float vSunGlint;
+varying float vDistFade;
+
+${GLSL_COMMON}
+
+void main() {
+  // Crisp minimalist dark silhouette catching a golden sunrise glint along swept wingtips!
+  vec3 darkBody = vec3(0.018, 0.022, 0.036);
+  vec3 goldEdge = vec3(1.42, 0.84, 0.36);
+  vec3 col = mix(darkBody, goldEdge, clamp(vWing * (0.38 + 0.62 * vSunGlint), 0.0, 1.0));
+  vec3 srgb = linearToSrgb(acesFilm(col));
+  gl_FragColor = vec4(srgb, clamp(vDistFade * 0.94, 0.0, 1.0));
 }
 `;

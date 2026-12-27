@@ -4,7 +4,9 @@ import {
   buildConnectedWaterfallRibbon,
   buildHorizonBasin,
   buildLidarCloud,
+  buildSwiftsGeometry,
   buildTepuyGeometry,
+  buildThermalMotes,
   buildWaterfallParticles,
   evaluateConnectedWaterfallPath,
   evaluateRimDistance,
@@ -17,7 +19,9 @@ import {
   BASIN_FRAG,
   FALLS_FRAG,
   LIDAR_FRAG,
+  MOTES_FRAG,
   SKY_FRAG,
+  SWIFTS_FRAG,
   TEPUY_FRAG,
   WATERFALL_RIBBON_FRAG,
 } from './shaders';
@@ -104,9 +108,29 @@ describe('Topographic Monument (Direction C) geometry & shader invariants', () =
     expect(geo.index?.count).toBeGreaterThan(1000);
   });
 
+  test('living environment builds 420 thermal updraft motes & 26 instanced highland swifts', () => {
+    const motes = buildThermalMotes(420);
+    expect(motes.attributes.position.count).toBe(420);
+    expect(motes.attributes.aMote.count).toBe(420);
+
+    const swifts = buildSwiftsGeometry(26);
+    expect(swifts.instanceCount).toBe(26);
+    expect(swifts.attributes.position.count).toBe(12);
+    expect(swifts.attributes.aOrbitCenter.count).toBe(26);
+  });
+
   test('single-pass GPU draw-call budget & ANGLE WebGL2 shader guards hold', () => {
-    expect(DRAW_CALL_COUNT).toBeLessThanOrEqual(6);
-    const frags = [SKY_FRAG, TEPUY_FRAG, BASIN_FRAG, LIDAR_FRAG, WATERFALL_RIBBON_FRAG, FALLS_FRAG];
+    expect(DRAW_CALL_COUNT).toBeLessThanOrEqual(8);
+    const frags = [
+      SKY_FRAG,
+      TEPUY_FRAG,
+      BASIN_FRAG,
+      LIDAR_FRAG,
+      WATERFALL_RIBBON_FRAG,
+      FALLS_FRAG,
+      MOTES_FRAG,
+      SWIFTS_FRAG,
+    ];
     for (const src of frags) {
       expect(src).not.toMatch(/\bisnan\s*\(/);
       expect(src).not.toMatch(/\bisinf\s*\(/);

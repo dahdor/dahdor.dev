@@ -6,8 +6,12 @@ import {
   FALLS_VERT,
   LIDAR_FRAG,
   LIDAR_VERT,
+  MOTES_FRAG,
+  MOTES_VERT,
   SKY_FRAG,
   SKY_VERT,
+  SWIFTS_FRAG,
+  SWIFTS_VERT,
   TEPUY_FRAG,
   TEPUY_VERT,
   WATERFALL_RIBBON_FRAG,
@@ -17,7 +21,9 @@ import {
   buildConnectedWaterfallRibbon,
   buildHorizonBasin,
   buildLidarCloud,
+  buildSwiftsGeometry,
   buildTepuyGeometry,
+  buildThermalMotes,
   buildWaterfallParticles,
   evaluateRimDistance,
   sampleLandscapeHeight,
@@ -39,10 +45,11 @@ export const HERO_ORBIT: OrbitTarget = {
   distance: 64.5,
 };
 
-// Strict single-pass draw-call budget (<= 6):
-// 1. Sky dome  2. Asymmetric contour tepuy  3. 360-deg horizon basin
+// Strict single-pass draw-call budget (<= 8):
+// 1. Sky dome  2. Asymmetric contour tepuy  3. 360-deg horizon basin (mist currents + Rio Churun)
 // 4. LiDAR cloud  5. Connected summit-river & Salto Angel silk veil  6. Subtle plunge mist wisps
-export const DRAW_CALL_COUNT = 6;
+// 7. Thermal updraft air motes  8. Highland tepuy swifts (vencejos)
+export const DRAW_CALL_COUNT = 8;
 
 export const PULSE_DURATION_SEC = 2.4;
 export const PULSE_COOLDOWN_SEC = 0.42;
@@ -196,13 +203,15 @@ export class AuyanScene {
     this.sunDir = new THREE.Vector3(0.86, 0.22, 0.46).normalize();
     this.lookTarget = new THREE.Vector3(w < 640 ? 2.4 : 0.6, 10.6, -7.8);
 
-    // Exactly 6 single-pass draw calls total (<= 6 GPU budget)
+    // Exactly 8 single-pass draw calls total (whisper-light WebGL2)
     this.buildSky();
     this.buildMonolithTepuy();
     this.buildHorizonBasinMesh();
     this.buildLidarPointCloud();
     this.buildConnectedSaltoAngelRibbon();
     this.buildSaltoAngelMist();
+    this.buildThermalMotesLayer();
+    this.buildSwiftsLayer();
 
     this.bindEvents();
     this.updateCamera(0);
@@ -277,18 +286,22 @@ export class AuyanScene {
 
   private buildHorizonBasinMesh(): void {
     const geo = buildHorizonBasin(56, 216);
+    const uniforms = {
+      uSunDir: { value: this.sunDir },
+      uTime: { value: 0 },
+      uPlungePos: { value: WATERFALL_ANCHOR.basePos },
+      uPulseProgs: this.pulseProgsUniform,
+      uPulseStrs: this.pulseStrsUniform,
+    };
     const mat = new THREE.ShaderMaterial({
       vertexShader: BASIN_VERT,
       fragmentShader: BASIN_FRAG,
-      uniforms: {
-        uSunDir: { value: this.sunDir },
-        uPulseProgs: this.pulseProgsUniform,
-        uPulseStrs: this.pulseStrsUniform,
-      },
+      uniforms,
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.renderOrder = 2;
     mesh.frustumCulled = false;
+    this.uniformsToTick.push(uniforms);
     this.scene.add(mesh);
   }
 
@@ -367,6 +380,52 @@ export class AuyanScene {
     points.frustumCulled = false;
     this.uniformsToTick.push(uniforms);
     this.scene.add(points);
+  }
+
+  private buildThermalMotesLayer(): void {
+    const isMobile = window.innerWidth < 768;
+    const geo = buildThermalMotes(isMobile ? 260 : 420);
+    const uniforms = {
+      uTime: { value: 0 },
+      uPixelRatio: this.pixelRatioUniform,
+      uSunDir: { value: this.sunDir },
+    };
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: MOTES_VERT,
+      fragmentShader: MOTES_FRAG,
+      uniforms,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const points = new THREE.Points(geo, mat);
+    points.renderOrder = 6;
+    points.frustumCulled = false;
+    this.uniformsToTick.push(uniforms);
+    this.scene.add(points);
+  }
+
+  private buildSwiftsLayer(): void {
+    const geo = buildSwiftsGeometry(26);
+    const uniforms = {
+      uTime: { value: 0 },
+      uSunDir: { value: this.sunDir },
+    };
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: SWIFTS_VERT,
+      fragmentShader: SWIFTS_FRAG,
+      uniforms,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const swifts = new THREE.Mesh(geo, mat);
+    swifts.renderOrder = 7;
+    swifts.frustumCulled = false;
+    this.uniformsToTick.push(uniforms);
+    this.scene.add(swifts);
   }
 
   private bindEvents(): void {

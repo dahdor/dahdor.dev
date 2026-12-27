@@ -678,6 +678,129 @@ export function buildWaterfallParticles(count = 1200): THREE.BufferGeometry {
 }
 
 /**
+ * Builds ~420 fine thermal updraft motes distributed across the 360-degree canyon & sky volume
+ * around Auyan-tepuy for instant 3D parallax depth and living dawn atmosphere (1 draw call).
+ */
+export function buildThermalMotes(count = 420): THREE.BufferGeometry {
+  const positions = new Float32Array(count * 3);
+  // aMote: x = phase, y = driftSpeed, z = size, w = warmthSeed
+  const moteAttr = new Float32Array(count * 4);
+  const rand = makeRng(5586232);
+
+  for (let i = 0; i < count; i++) {
+    const ang = rand() * Math.PI * 2;
+    const rad = 16.0 + Math.sqrt(rand()) * 64.0;
+    const wx = MONUMENT_CENTER_X + Math.cos(ang) * rad;
+    const wz = MONUMENT_CENTER_Z + Math.sin(ang) * rad;
+    const floorY = sampleLandscapeHeight(wx, wz).y;
+    const wy = Math.max(2.2, floorY + 1.8) + rand() * 24.0;
+
+    positions[i * 3 + 0] = wx;
+    positions[i * 3 + 1] = wy;
+    positions[i * 3 + 2] = wz;
+
+    moteAttr[i * 4 + 0] = rand();
+    moteAttr[i * 4 + 1] = 0.018 + rand() * 0.028;
+    moteAttr[i * 4 + 2] = 0.85 + rand() * 1.35;
+    moteAttr[i * 4 + 3] = rand();
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('aMote', new THREE.BufferAttribute(moteAttr, 4));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/**
+ * Builds 1 instanced draw call of ~26 minimalist origami-wing highland swifts (vencejos)
+ * wheeling silently in 3 natural loose thermal flocks around the eastern prow, Salto Angel
+ * canyon updraft, and high summit cornice.
+ */
+export function buildSwiftsGeometry(count = 26): THREE.InstancedBufferGeometry {
+  // Razor-clean 4-triangle swept-back swift silhouette (nose +Z, wings +/-X, tail -Z)
+  // Wingtip vertices carry aWing = +/-1 for GPU glide/flap animation; body carries 0.
+  const basePos = new Float32Array([
+    // Left inner wing
+    0.0, 0.0, 0.42,
+    -0.55, 0.04, 0.06,
+    0.0, 0.0, -0.32,
+    // Left outer swept wingtip
+    -0.55, 0.04, 0.06,
+    -1.08, 0.02, -0.22,
+    0.0, 0.0, -0.18,
+    // Right inner wing
+    0.0, 0.0, 0.42,
+    0.0, 0.0, -0.32,
+    0.55, 0.04, 0.06,
+    // Right outer swept wingtip
+    0.55, 0.04, 0.06,
+    0.0, 0.0, -0.18,
+    1.08, 0.02, -0.22,
+  ]);
+  const baseWing = new Float32Array([
+    0.0, 0.52, 0.0,
+    0.52, 1.0, 0.0,
+    0.0, 0.0, 0.52,
+    0.52, 0.0, 1.0,
+  ]);
+
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(basePos, 3));
+  geo.setAttribute('aWing', new THREE.BufferAttribute(baseWing, 1));
+
+  // Per-bird orbital parameters:
+  // aOrbitCenter: (cx, cy, cz)
+  // aOrbitRadii:  (rx, ry, rz, angularSpeed)
+  // aOrbitPhase:  (startAngle, flapPhase, scale, bankSign)
+  const centers = new Float32Array(count * 3);
+  const radii = new Float32Array(count * 4);
+  const phases = new Float32Array(count * 4);
+  const rand = makeRng(884210);
+
+  // 3 natural flocks orbiting clear of the solid tepuy rock:
+  // Flock 0: Front-eastern Salto Angel canyon thermal (hero view!)
+  // Flock 1: Sunlit eastern prow edge soaring into golden dawn sky
+  // Flock 2: High summit thermal circling gracefully above the massif
+  const flocks: ReadonlyArray<{
+    cx: number; cy: number; cz: number;
+    rx: number; ry: number; rz: number;
+    speed: number; dir: number;
+  }> = [
+    { cx: 9.5, cy: 14.5, cz: 13.5, rx: 12.5, ry: 2.2, rz: 7.5, speed: 0.16, dir: 1 },
+    { cx: 31.0, cy: 20.5, cz: -4.5, rx: 10.5, ry: 2.8, rz: 13.0, speed: 0.14, dir: -1 },
+    { cx: -6.0, cy: 29.5, cz: -8.0, rx: 17.0, ry: 2.0, rz: 14.0, speed: 0.11, dir: 1 },
+  ];
+
+  for (let i = 0; i < count; i++) {
+    const fIdx = i < 11 ? 0 : i < 19 ? 1 : 2;
+    const fl = flocks[fIdx]!;
+    // Loose organic flock clustering (shared phase neighborhood + individual altitude/radius jitter)
+    const clusterAngle = (fIdx * 2.1) + (rand() - 0.5) * 1.45;
+
+    centers[i * 3 + 0] = fl.cx + (rand() - 0.5) * 3.8;
+    centers[i * 3 + 1] = fl.cy + (rand() - 0.5) * 2.6;
+    centers[i * 3 + 2] = fl.cz + (rand() - 0.5) * 3.8;
+
+    radii[i * 4 + 0] = fl.rx + (rand() - 0.5) * 3.6;
+    radii[i * 4 + 1] = fl.ry + (rand() - 0.5) * 1.0;
+    radii[i * 4 + 2] = fl.rz + (rand() - 0.5) * 3.2;
+    radii[i * 4 + 3] = fl.dir * (fl.speed + (rand() - 0.5) * 0.028);
+
+    phases[i * 4 + 0] = clusterAngle;
+    phases[i * 4 + 1] = rand() * Math.PI * 2;
+    phases[i * 4 + 2] = 0.42 + rand() * 0.24; // Subtle, realistic scale against 1,000m cliff
+    phases[i * 4 + 3] = fl.dir;
+  }
+
+  geo.setAttribute('aOrbitCenter', new THREE.InstancedBufferAttribute(centers, 3));
+  geo.setAttribute('aOrbitRadii', new THREE.InstancedBufferAttribute(radii, 4));
+  geo.setAttribute('aOrbitPhase', new THREE.InstancedBufferAttribute(phases, 4));
+  geo.instanceCount = count;
+  return geo;
+}
+
+/**
  * Evaluates ghostly distant Gran Sabana tabletop tepuy silhouettes around all 360 degrees
  * of the horizon basin so every camera orbit angle is deliberate and finished.
  */
