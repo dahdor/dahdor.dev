@@ -16,4 +16,4 @@
 ## Review & Verification
 
 - In review, guard non-mechanical frame-rate and lifecycle invariants: `dt`-independent damping, 60Hz-safe adaptive DPR thresholds, and complete pointer-capture / `webglcontextlost` / `pagehide` teardown.
-- Run `bun run verify` and `uv run --with playwright python scripts/smoke.py` after shader, geometry, or layout edits.
+- Run `bun run verify` and `bun run smoke` (`bun run smoke -- --software` for SwiftShader) after shader, geometry, or layout edits.
