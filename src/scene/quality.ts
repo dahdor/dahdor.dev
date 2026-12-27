@@ -85,14 +85,22 @@ export function selectQualityProfile(opts: {
  * keeping potato GPUs interactive while preserving full resolution on capable hardware.
  */
 export class AdaptiveDprController {
-  private readonly minScale: number;
+  private minScale: number;
   private scale = 1.0;
   private frameSumMs = 0;
   private frameCount = 0;
   private lastAdjustSec = 0;
+  private dropCount = 0;
 
   constructor(minScale = 0.55) {
-    this.minScale = minScale;
+    this.minScale = Math.min(Math.max(minScale, 0.25), 1.0);
+  }
+
+  public setMinScale(minScale: number): void {
+    this.minScale = Math.min(Math.max(minScale, 0.25), 1.0);
+    if (this.scale < this.minScale) {
+      this.scale = this.minScale;
+    }
   }
 
   public getScale(): number {
@@ -112,10 +120,13 @@ export class AdaptiveDprController {
     if (avgMs > 23.5 && this.scale > this.minScale && elapsedSec - this.lastAdjustSec >= 1.2) {
       this.scale = Math.max(this.minScale, Number((this.scale * 0.84).toFixed(3)));
       this.lastAdjustSec = elapsedSec;
+      this.dropCount++;
       return true;
     }
 
-    if (avgMs < 11.5 && this.scale < 1.0 && elapsedSec - this.lastAdjustSec >= 2.5) {
+    // Threshold sits above 60Hz VSync (~16.67ms) with hysteresis below 23.5ms so 60Hz displays recover cleanly.
+    const recoverCooldown = 2.5 * (1 + Math.min(this.dropCount, 4) * 0.5);
+    if (avgMs < 18.0 && this.scale < 1.0 && elapsedSec - this.lastAdjustSec >= recoverCooldown) {
       this.scale = Math.min(1.0, Number((this.scale * 1.1).toFixed(3)));
       this.lastAdjustSec = elapsedSec;
       return true;

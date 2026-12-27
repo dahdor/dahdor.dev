@@ -49,5 +49,14 @@ describe('GPU quality tiering & adaptive DPR controller', () => {
     expect(dropped).toBe(true);
     expect(slow.getScale()).toBeLessThan(1.0);
     expect(slow.getScale()).toBeGreaterThanOrEqual(0.55);
+
+    // Locked 60Hz (~16.67ms) recovers cleanly after transient drop.
+    const loweredScale = slow.getScale();
+    let recovered = false;
+    for (let i = 0; i < 48; i++) {
+      if (slow.recordFrame(16.67, 12.0 + i * 0.017)) recovered = true;
+    }
+    expect(recovered).toBe(true);
+    expect(slow.getScale()).toBeGreaterThan(loweredScale);
   });
 });

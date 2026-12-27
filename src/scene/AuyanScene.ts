@@ -110,6 +110,9 @@ export class AuyanScene {
   private disposed = false;
   private hasInteracted = false;
   private hasPaintedFirstFrame = false;
+  private lastRenderW = 0;
+  private lastRenderH = 0;
+  private lastAppliedDpr = 0;
 
   private desired: OrbitTarget = { ...HERO_ORBIT };
   private current: OrbitTarget = { ...HERO_ORBIT };
@@ -146,7 +149,9 @@ export class AuyanScene {
       hardwareConcurrency: navigator.hardwareConcurrency,
       deviceMemory: nav.deviceMemory,
     });
-    this.dprController = new AdaptiveDprController(this.quality.minDpr / this.quality.maxDpr);
+    const baseDpr = Math.min(window.devicePixelRatio || 1, this.quality.maxDpr);
+    const floorDpr = Math.min(baseDpr, this.quality.minDpr);
+    this.dprController = new AdaptiveDprController(floorDpr / Math.max(baseDpr, 0.01));
 
     this.renderer = new WebGLRenderer({
       canvas,
@@ -194,11 +199,25 @@ export class AuyanScene {
   }
 
   private applyRendererDpr(): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
     const baseDpr = Math.min(window.devicePixelRatio || 1, this.quality.maxDpr);
-    const effectiveDpr = Math.max(this.quality.minDpr, baseDpr * this.dprController.getScale());
+    const floorDpr = Math.min(baseDpr, this.quality.minDpr);
+    this.dprController.setMinScale(floorDpr / Math.max(baseDpr, 0.01));
+
+    const effectiveDpr = Math.max(
+      floorDpr,
+      Number((baseDpr * this.dprController.getScale()).toFixed(3)),
+    );
+    if (w === this.lastRenderW && h === this.lastRenderH && effectiveDpr === this.lastAppliedDpr) {
+      return;
+    }
+    this.lastRenderW = w;
+    this.lastRenderH = h;
+    this.lastAppliedDpr = effectiveDpr;
     this.pixelRatioUniform.value = effectiveDpr;
     this.renderer.setPixelRatio(effectiveDpr);
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    this.renderer.setSize(w, h, false);
   }
 
   private triggerCrimsonPulse(): void {
