@@ -177,6 +177,7 @@ uniform float uTime;
 uniform float uDatumY;
 uniform float uPulseY;
 uniform float uPulseStrength;
+uniform vec3 uPlungePos;
 
 varying vec3 vWorldPos;
 varying vec3 vNormal;
@@ -211,7 +212,7 @@ void main() {
   vec3 body = mix(obsidianCore, obsidianShadow, clamp(N.y * 0.35 + ridge * 0.28, 0.0, 1.0));
   body = mix(body, obsidianWarm, sunFace * (0.42 + 0.36 * cliffMask));
 
-  // Restrained architectural Fresnel silhouette edge (never washes out the dark obsidian!)
+  // Restrained architectural Fresnel silhouette edge
   float fres = pow(max(1.0 - ndotv, 0.0), 4.2);
   vec3 rimTint = mix(vec3(0.045, 0.062, 0.098), vec3(0.28, 0.135, 0.058), sunFace);
   body += rimTint * fres * (0.20 + 0.30 * cliffMask);
@@ -227,13 +228,11 @@ void main() {
   float majorDist = abs(fract(majorCoord - 0.5) - 0.5) / majorFw;
   float majorLine = 1.0 - smoothstep(0.0, 1.65, majorDist);
 
-  // Clean distance attenuation on minor rings prevents distant moire while major rings stay razor crisp
   float minorFade = 1.0 - smoothstep(46.0, 96.0, camDist);
   float baseQuiet = smoothstep(0.15, 1.6, vWorldPos.y);
   float minorAmt = minorLine * minorFade * (0.26 + 0.34 * cliffMask + 0.14 * corniceMask) * baseQuiet;
   float majorAmt = majorLine * (0.64 + 0.44 * cliffMask + 0.24 * corniceMask) * smoothstep(0.08, 0.9, vWorldPos.y);
 
-  // Calibrated contour palette: true warm sunrise gold (#F2B46E) sunlit, cool steel-blue (#5D6B82) shadow
   vec3 coolSteelMinor = vec3(0.115, 0.162, 0.258);
   vec3 coolSteelMajor = vec3(0.250, 0.338, 0.495);
   vec3 warmGoldMinor  = vec3(0.660, 0.315, 0.105);
@@ -242,9 +241,17 @@ void main() {
   vec3 minorCol = mix(coolSteelMinor, warmGoldMinor, sunFace);
   vec3 majorCol = mix(coolSteelMajor, warmGoldMajor, sunFace);
 
-  // Subtle warm reflected waterfall glow on recessed cliff contours directly behind Salto Angel
   vec3 fallsTint = vec3(1.05, 0.62, 0.26) * fallsProx * 0.34;
   vec3 contourGlow = minorCol * minorAmt + majorCol * majorAmt + fallsTint * (minorAmt * 0.45 + majorAmt * 0.85 + 0.05);
+
+  // Expanding luminous concentric water ripples on the canyon floor around Salto Angel's plunge pool!
+  float plungeR = length(vWorldPos.xz - uPlungePos.xz);
+  float plungeFlat = smoothstep(0.35, 0.88, N.y) * smoothstep(10.0, 0.5, plungeR) * (1.0 - smoothstep(12.0, 16.0, vWorldPos.y));
+  float ripPhase = plungeR * 0.58 - uTime * 0.52;
+  float ripFw = max(fwidth(ripPhase), 0.002);
+  float ripRing = 1.0 - smoothstep(0.0, 1.8, abs(fract(ripPhase) - 0.5) / ripFw);
+  float plungeGlow = exp(clamp(-plungeR * 0.34, -20.0, 0.0)) * 0.28;
+  vec3 plungeAccent = vec3(1.25, 0.86, 0.46) * (ripRing * 0.38 + plungeGlow) * plungeFlat;
 
   // 3. Signature dahdor Lacquer Crimson (#C8102E) interactive elevation datum sweep + recenter pulse
   vec3 crimsonCore = vec3(1.28, 0.020, 0.055);
@@ -266,10 +273,10 @@ void main() {
     crimsonHalo * (cursorBand * (0.12 + 0.52 * contourBoost) * cursorVisible +
                    pulseTrail * (0.16 + 0.92 * contourBoost));
 
-  vec3 color = body + contourGlow + crimsonAccent;
+  vec3 color = body + contourGlow + plungeAccent + crimsonAccent;
 
   // 4. Seamless transition into the 360-degree obsidian-indigo horizon basin
-  float radial = length(vWorldPos.xz - vec2(-2.5, -10.5));
+  float radial = length(vWorldPos.xz - vec2(-2.0, -11.0));
   float outerBlend = smoothstep(43.0, 56.0, radial);
   vec3 basinCol = vec3(0.0088, 0.0108, 0.0182);
   color = mix(color, basinCol, outerBlend * 0.85);
@@ -442,20 +449,127 @@ void main() {
 `;
 
 // ============================================================================
-// 5. LUMINOUS PARTICLE SALTO ANGEL (~3,200 FREE-FALL & BASE MIST SPARKS)
+// 5. CONTINUOUS CONNECTED SUMMIT RIVER + SILKY SALTO ANGEL VEIL (1 DRAW CALL)
+// ============================================================================
+export const WATERFALL_RIBBON_VERT = /* glsl */ `
+attribute float aLayer; // 0 = continuous summit river + primary silk plunge, 1 = outer gossamer veil
+varying vec2 vUv;       // x = cross-stream (0..1), y = path coord s (-1 summit -> 0 lip -> +1 base)
+varying vec3 vWorldPos;
+varying float vLayer;
+
+void main() {
+  vUv = uv;
+  vLayer = aLayer;
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorldPos = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`;
+
+export const WATERFALL_RIBBON_FRAG = /* glsl */ `
+precision highp float;
+uniform float uTime;
+uniform float uDatumY;
+uniform float uPulseY;
+uniform float uPulseStrength;
+
+varying vec2 vUv;
+varying vec3 vWorldPos;
+varying float vLayer;
+
+${GLSL_COMMON}
+
+// Lightweight 1-octave smooth value noise (zero heavy FBM!) for silky water filaments
+float vnoise1(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+void main() {
+  float s = vUv.y; // -1..0 on summit plateau, 0 at physical rock lip, 0..+1 free-fall down to plunge pool
+  float fallT = clamp(s, 0.0, 1.0);
+  float streamMask = 1.0 - smoothstep(-0.08, 0.04, s);
+
+  // Subtle organic wind ripple swaying the lower half of the waterfall veil
+  float sway = sin(fallT * 5.2 - uTime * 1.45 + vLayer * 2.1) * 0.065 * fallT * fallT;
+  float uShift = clamp(vUv.x + sway, 0.0, 1.0);
+  float edge = 1.0 - abs(uShift * 2.0 - 1.0);
+  float crossMask = smoothstep(0.04, 0.78, edge);
+
+  // Flowing silky braided filaments (analytic harmonics + 2 lightweight noise taps — ultra fast & silky!)
+  float flowCoord = s * 7.5 - uTime * (1.85 - vLayer * 0.35);
+  float n1 = vnoise1(vec2(uShift * 9.5 + vLayer * 3.7, flowCoord));
+  float n2 = vnoise1(vec2(uShift * 21.0 - vLayer * 2.3, flowCoord * 1.75 - uTime * 0.6));
+  float braid = 0.5 + 0.5 * sin(uShift * 26.0 + n1 * 4.2 + vLayer * 1.9);
+  float fineFilaments = smoothstep(0.18, 0.86, n1 * 0.50 + n2 * 0.32 + braid * 0.18);
+
+  // Summit river flows smoothly and fades softly at its far upstream source (s -> -1)
+  float sourceFade = smoothstep(-1.0, -0.32, s);
+  float streamPattern = (0.45 + 0.55 * smoothstep(0.22, 0.80, n1 * 0.65 + n2 * 0.35)) * sourceFade;
+
+  // Bright luminous crest right as water pours tangentially over the physical rock brink (s ~ 0)
+  float brinkCrest = exp(clamp(-s * s * 95.0, -20.0, 0.0)) * smoothstep(0.14, 0.86, edge) * (1.0 - vLayer * 0.65);
+
+  // Silk plunge thins gracefully into gossamer mist toward bottom (s -> 1)
+  float fallDensity = mix(0.95, 0.52, smoothstep(0.32, 0.96, fallT));
+  float botFade = 1.0 - smoothstep(0.84, 1.0, fallT);
+  float fallPattern = (fineFilaments * fallDensity + brinkCrest * 0.65) * botFade;
+
+  float pattern = mix(fallPattern, streamPattern * 0.72, streamMask);
+  float layerWeight = mix(0.88, 0.40, vLayer);
+  float alpha = crossMask * pattern * layerWeight;
+
+  // Palette native to Topographic Monument: luminous chalk-ivory crest -> warm dawn gold silk -> amber mist
+  vec3 riverGold = vec3(1.15, 0.72, 0.36);
+  vec3 lipIvory  = vec3(2.15, 1.88, 1.48);
+  vec3 fallSilk  = vec3(1.58, 1.18, 0.74);
+  vec3 mistAmber = vec3(1.18, 0.66, 0.32);
+
+  vec3 col = mix(lipIvory, fallSilk, smoothstep(0.0, 0.52, fallT));
+  col = mix(col, mistAmber, smoothstep(0.50, 1.0, fallT) * 0.68 + vLayer * 0.22);
+  col = mix(col, riverGold, streamMask * 0.72);
+  col += lipIvory * brinkCrest * 0.45;
+
+  // Subtle architectural Lacquer Crimson (#C8102E) glint where the elevation datum or pulse sweeps across the waterfall!
+  float dCursor = abs(vWorldPos.y - uDatumY);
+  float dPulse = abs(vWorldPos.y - uPulseY);
+  float crimsonHit = clamp(
+    exp(clamp(-dCursor * 2.4, -20.0, 0.0)) * 0.28 +
+    exp(clamp(-dPulse * 1.4, -20.0, 0.0)) * uPulseStrength * 0.85,
+    0.0,
+    1.0
+  );
+  col = mix(col, vec3(1.55, 0.06, 0.14), crimsonHit * (1.0 - streamMask * 0.5));
+
+  vec3 srgb = linearToSrgb(acesFilm(col));
+  gl_FragColor = vec4(srgb, clamp(alpha, 0.0, 0.94));
+}
+`;
+
+// ============================================================================
+// 6. SUBTLE SALTO ANGEL MIST WISPS & GOLDEN PLUNGE SPARKS (~1,200 POINTS)
 // ============================================================================
 export const FALLS_VERT = /* glsl */ `
-attribute vec4 aFall;      // x = phase, y = speed, z = lateral (-1..1), w = role (0,1,2,3)
+attribute vec4 aFall;      // x = phase, y = speed, z = lateral (-1..1), w = role (0=wind mist, 1=plunge bloom)
 attribute vec2 aFallExtra; // x = radialSeed (0..1), y = sizeScale
 
 uniform float uTime;
 uniform vec3 uLipPos;
+uniform vec3 uOutDir;
+uniform vec3 uSideDir;
+uniform vec3 uPlungePos;
 uniform float uDropHeight;
 uniform float uPixelRatio;
 
 varying float vAlpha;
 varying float vWarmth;
-varying float vIsSpark;
+varying float vIsPlunge;
 
 void main() {
   float phase = aFall.x;
@@ -472,55 +586,35 @@ void main() {
   vec3 pos = uLipPos;
   float alpha = 0.0;
   float warmth = 0.0;
-  float isSpark = 0.0;
+  float isPlunge = step(0.5, role);
   float ptMul = 1.0;
 
-  if (role < 2.5) {
-    // True parabolic free-fall trajectory pouring cleanly over the sculpted cliff lip
-    float isTrickle = step(1.5, role);
-    float isVeil = step(0.5, role) * (1.0 - isTrickle);
+  if (isPlunge < 0.5) {
+    // Delicate gossamer spray wisps drifting softly off the lower 72% of the silk veil
+    float fallT = 0.22 + t * 0.78;
+    float tSafe = max(fallT, 0.0001);
+    float throwForward = (0.38 * fallT + 0.62 * pow(tSafe, 0.66)) * 5.4 + (radialSeed - 0.5) * (0.55 + fallT * 1.4);
+    float sideDrift = pow(tSafe, 1.55) * 0.85 + lateral * (0.45 + fallT * 1.65);
+    float drop = uDropHeight + 0.35;
 
-    vec3 lip = uLipPos + vec3(2.35, 0.10, 1.10) * isTrickle;
-    float drop = uDropHeight * mix(1.0, 0.84, isTrickle);
+    pos = uLipPos + uOutDir * throwForward + uSideDir * sideDrift;
+    pos.y = uLipPos.y - pow(tSafe, 1.92) * drop;
 
-    float tSafe = max(t, 0.0001);
-    float throwZ = mix(2.75, 2.15, isTrickle) + isVeil * 0.35;
-    float driftX = mix(1.05, 0.75, isTrickle) + isVeil * 0.55;
-
-    // Tight luminous chalk-gold core at the lip, gracefully feathering out as it plunges 979m
-    float spreadBase = mix(0.32, 0.16, isTrickle) + isVeil * 0.48;
-    float spread = spreadBase * (0.34 + pow(tSafe, 0.90) * (1.75 + isVeil * 1.25));
-    float windSway = sin(t * 6.5 - uTime * 1.35 + h1 * 6.28318) * 0.22 * t * (1.0 + isVeil * 0.85);
-
-    pos.x = lip.x + pow(tSafe, 1.65) * driftX + lateral * spread + windSway;
-    pos.y = lip.y - (0.14 * t + 0.86 * t * t) * drop;
-    pos.z = lip.z + pow(tSafe, 0.58) * throwZ + (radialSeed - 0.5) * spread * 0.65;
-
-    float lipFade = smoothstep(0.0, 0.035, t);
-    float botFade = 1.0 - smoothstep(0.84, 1.0, t);
-    float shimmer = 0.84 + 0.16 * sin(uTime * 3.8 + h2 * 40.0);
-    float baseOp = mix(0.95, 0.48, isTrickle);
-    baseOp = mix(baseOp, 0.62, isVeil);
-
-    alpha = lipFade * botFade * baseOp * shimmer;
-    warmth = clamp(0.14 + t * 0.68 + isVeil * 0.18, 0.0, 1.0);
-    isSpark = 0.0;
-    ptMul = mix(1.25, 1.45, isVeil) * (0.95 + t * 0.65);
+    alpha = smoothstep(0.0, 0.24, t) * (1.0 - smoothstep(0.55, 1.0, t)) * 0.14;
+    warmth = clamp(0.45 + fallT * 0.55, 0.0, 1.0);
+    ptMul = 2.4 + fallT * 2.0;
   } else {
-    // Shimmering golden mist sparks gently dispersing out of the plunge basin (filled disk, zero ring!)
-    float ang = (lateral * 0.5 + 0.5) * 6.28318 + uTime * 0.08 * (h1 - 0.5);
-    float rad = sqrt(max(radialSeed, 0.0001)) * (0.85 + t * 6.2);
-    float swirl = sin(uTime * 0.9 + h2 * 18.0) * 0.35;
+    // Soft translucent golden mist veil rising gently out of the plunge pool (normal-blended, zero white blowout!)
+    float ang = (lateral * 0.5 + 0.5) * 6.28318 + uTime * 0.05 * (h1 - 0.5);
+    float rad = sqrt(max(radialSeed, 0.0001)) * (0.85 + t * 5.6);
+    float driftOut = t * 1.4;
 
-    pos.x = uLipPos.x + 1.05 + cos(ang) * rad + t * 1.15 + swirl;
-    pos.y = uLipPos.y - uDropHeight + 0.15 + pow(max(t, 0.0001), 0.78) * (3.6 + h1 * 3.8);
-    pos.z = uLipPos.z + 2.75 + sin(ang) * rad * 0.82;
+    pos = uPlungePos + uOutDir * (sin(ang) * rad * 0.85 + driftOut) + uSideDir * (cos(ang) * rad);
+    pos.y = uPlungePos.y + 0.25 + pow(max(t, 0.0001), 0.78) * (2.8 + h2 * 3.0);
 
-    float sparkle = 0.65 + 0.35 * sin(uTime * (2.4 + h1 * 3.0) + h2 * 62.8318);
-    alpha = smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.45, 1.0, t)) * 0.78 * sparkle;
-    warmth = clamp(0.52 + t * 0.48, 0.0, 1.0);
-    isSpark = 1.0;
-    ptMul = 1.35 + (1.0 - t) * 0.45;
+    alpha = smoothstep(0.0, 0.24, t) * (1.0 - smoothstep(0.38, 1.0, t)) * 0.13;
+    warmth = clamp(0.55 + t * 0.45, 0.0, 1.0);
+    ptMul = 4.5 + t * 3.8;
   }
 
   vec4 mv = modelViewMatrix * vec4(pos, 1.0);
@@ -528,11 +622,11 @@ void main() {
 
   vAlpha = alpha;
   vWarmth = warmth;
-  vIsSpark = isSpark;
+  vIsPlunge = isPlunge;
 
   float dist = max(-mv.z, 1.0);
-  float ptSize = sizeScale * ptMul * uPixelRatio * (118.0 / dist);
-  gl_PointSize = clamp(ptSize, 1.8, 9.2);
+  float ptSize = sizeScale * ptMul * uPixelRatio * (96.0 / dist);
+  gl_PointSize = clamp(ptSize, 2.5, 48.0);
 }
 `;
 
@@ -540,26 +634,21 @@ export const FALLS_FRAG = /* glsl */ `
 precision highp float;
 varying float vAlpha;
 varying float vWarmth;
-varying float vIsSpark;
+varying float vIsPlunge;
 
 ${GLSL_COMMON}
 
 void main() {
   vec2 centered = gl_PointCoord - vec2(0.5);
-  // Falling particles stretch gracefully into luminous vertical silk filaments; base sparks stay circular
-  vec2 shaped = mix(centered * vec2(2.15, 0.92), centered * vec2(1.0, 1.0), vIsSpark);
-  float r = length(shaped);
-  float glow = exp(clamp(-r * r * 11.0, -20.0, 0.0)) * smoothstep(0.5, 0.04, r);
+  float r = length(centered);
+  // Velvety soft Gaussian mist puff (normal-blended so base mist glows softly without ever clipping white!)
+  float puff = exp(clamp(-r * r * 12.0, -20.0, 0.0)) * smoothstep(0.5, 0.06, r);
 
-  // Luminous chalk-gold surge at lip -> warm sunrise gold cascade -> golden amber base mist sparks
-  vec3 chalkGold = vec3(2.25, 1.88, 1.32);
-  vec3 dawnGold  = vec3(1.82, 1.18, 0.56);
-  vec3 mistAmber = vec3(1.48, 0.78, 0.32);
-
-  vec3 col = mix(chalkGold, dawnGold, smoothstep(0.0, 0.66, vWarmth));
-  col = mix(col, mistAmber, vIsSpark * 0.42 + smoothstep(0.66, 1.0, vWarmth) * 0.34);
+  vec3 warmIvory = vec3(1.18, 0.94, 0.68);
+  vec3 mistAmber = vec3(0.82, 0.52, 0.30);
+  vec3 col = mix(warmIvory, mistAmber, clamp(vWarmth * 0.72 + vIsPlunge * 0.28, 0.0, 1.0));
 
   vec3 srgb = linearToSrgb(acesFilm(col));
-  gl_FragColor = vec4(srgb, clamp(glow * vAlpha, 0.0, 0.96));
+  gl_FragColor = vec4(srgb, clamp(puff * vAlpha, 0.0, 0.22));
 }
 `;

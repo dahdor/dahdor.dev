@@ -1,12 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  buildConnectedWaterfallRibbon,
   buildHorizonBasin,
   buildLidarCloud,
   buildTepuyGeometry,
   buildWaterfallParticles,
-  evaluateWaterfallTrajectory,
+  evaluateConnectedWaterfallPath,
+  evaluateRimDistance,
   FALLS_BASE_Y,
   FALLS_LIP,
+  WATERFALL_ANCHOR,
 } from './terrainGen';
 import {
   BASIN_FRAG,
@@ -14,6 +17,7 @@ import {
   LIDAR_FRAG,
   SKY_FRAG,
   TEPUY_FRAG,
+  WATERFALL_RIBBON_FRAG,
 } from './shaders';
 import { DRAW_CALL_COUNT } from './AuyanScene';
 import { COPY } from '../i18n';
@@ -57,19 +61,23 @@ describe('Topographic Monument (Direction C) geometry & shader invariants', () =
     expect(buttressCount).toBeGreaterThan(3500);
   });
 
-  test('luminous particle Salto Angel builds 3,200 parabolic stream & base mist spark particles', () => {
-    const geo = buildWaterfallParticles(3200);
-    expect(geo.attributes.position.count).toBe(3200);
-    expect(geo.attributes.aFall.count).toBe(3200);
-    expect(geo.attributes.aFallExtra.count).toBe(3200);
+  test('connected summit stream & Salto Angel ribbon anchors physically at rock brink with zero air gap', () => {
+    const ribbon = buildConnectedWaterfallRibbon(16, 32);
+    expect(ribbon.attributes.position.count).toBeGreaterThan(500);
+    expect(ribbon.index?.count).toBeGreaterThan(2000);
 
-    const top = evaluateWaterfallTrajectory(0);
-    const mid = evaluateWaterfallTrajectory(0.5);
-    const bot = evaluateWaterfallTrajectory(1.0);
-    expect(top.y).toBeCloseTo(FALLS_LIP.y, 2);
-    expect(bot.y).toBeCloseTo(FALLS_BASE_Y, 2);
-    expect(mid.z).toBeGreaterThan(top.z);
-    expect(bot.z).toBeGreaterThan(mid.z);
+    const streamEnd = evaluateConnectedWaterfallPath(0).pos;
+    const fallStart = evaluateConnectedWaterfallPath(0.001).pos;
+    expect(streamEnd.distanceTo(fallStart)).toBeLessThan(0.25);
+    // Physical rock cornice brink sits tightly on the plateau edge (d ~ -0.40, zero mid-air gap!)
+    expect(Math.abs(evaluateRimDistance(FALLS_LIP.x, FALLS_LIP.z) + 0.4)).toBeLessThan(0.2);
+
+    const basePt = evaluateConnectedWaterfallPath(1.0).pos;
+    expect(basePt.y).toBeLessThanOrEqual(FALLS_BASE_Y);
+    expect(WATERFALL_ANCHOR.dropHeight).toBeGreaterThan(15);
+
+    const mist = buildWaterfallParticles(1200);
+    expect(mist.attributes.position.count).toBe(1200);
   });
 
   test('360-degree horizon basin sculpts concentric floor and distant Gran Sabana tepuy silhouettes', () => {
@@ -90,7 +98,7 @@ describe('Topographic Monument (Direction C) geometry & shader invariants', () =
 
   test('single-pass GPU draw-call budget & ANGLE WebGL2 shader guards hold', () => {
     expect(DRAW_CALL_COUNT).toBeLessThanOrEqual(6);
-    const frags = [SKY_FRAG, TEPUY_FRAG, BASIN_FRAG, LIDAR_FRAG, FALLS_FRAG];
+    const frags = [SKY_FRAG, TEPUY_FRAG, BASIN_FRAG, LIDAR_FRAG, WATERFALL_RIBBON_FRAG, FALLS_FRAG];
     for (const src of frags) {
       expect(src).not.toMatch(/\bisnan\s*\(/);
       expect(src).not.toMatch(/\bisinf\s*\(/);

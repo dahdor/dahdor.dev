@@ -10,14 +10,16 @@ import {
   SKY_VERT,
   TEPUY_FRAG,
   TEPUY_VERT,
+  WATERFALL_RIBBON_FRAG,
+  WATERFALL_RIBBON_VERT,
 } from './shaders';
 import {
+  buildConnectedWaterfallRibbon,
   buildHorizonBasin,
   buildLidarCloud,
   buildTepuyGeometry,
   buildWaterfallParticles,
-  FALLS_BASE_Y,
-  FALLS_LIP,
+  WATERFALL_ANCHOR,
 } from './terrainGen';
 
 export interface OrbitTarget {
@@ -26,18 +28,19 @@ export interface OrbitTarget {
   distance: number;
 }
 
-// Heroic 3/4 oblique composition of the Auyan-tepuy Topographic Monument:
-// Sweeping sunlit eastern cliff prow dropping into burnt-amber dawn sky & distant Gran Sabana tepuy,
-// with luminous particle Salto Angel pouring out of the recessed central amphitheater.
+// Heroic 3/4 oblique composition of the asymmetric Auyan-tepuy Topographic Monument:
+// Sweeping sunlit eastern corner prow dropping into burnt-amber dawn sky & distant Gran Sabana tepuy,
+// with the summit stream & silky Salto Angel pouring directly over the physical stone brink.
 export const HERO_ORBIT: OrbitTarget = {
-  azimuth: -0.26,
-  elevation: 0.165,
-  distance: 66.0,
+  azimuth: -0.22,
+  elevation: 0.175,
+  distance: 64.5,
 };
 
-// Strict single-pass draw-call budget:
-// 1. Sky dome  2. Monolithic contour tepuy  3. 360-deg horizon basin  4. LiDAR cloud  5. Particle Salto Angel
-export const DRAW_CALL_COUNT = 5;
+// Strict single-pass draw-call budget (<= 6):
+// 1. Sky dome  2. Asymmetric contour tepuy  3. 360-deg horizon basin
+// 4. LiDAR cloud  5. Connected summit-river & Salto Angel silk veil  6. Subtle plunge mist wisps
+export const DRAW_CALL_COUNT = 6;
 
 const PULSE_DURATION_SEC = 2.4;
 
@@ -113,14 +116,15 @@ export class AuyanScene {
 
     // Warm Venezuelan golden dawn light breaking diagonally from east-northeast
     this.sunDir = new THREE.Vector3(0.86, 0.22, 0.46).normalize();
-    this.lookTarget = new THREE.Vector3(w < 640 ? 0.2 : -1.2, 10.6, -8.5);
+    this.lookTarget = new THREE.Vector3(w < 640 ? 2.4 : 0.6, 10.6, -7.8);
 
-    // Exactly 5 single-pass draw calls total (<= 6 GPU budget)
+    // Exactly 6 single-pass draw calls total (<= 6 GPU budget)
     this.buildSky();
     this.buildMonolithTepuy();
     this.buildHorizonBasinMesh();
     this.buildLidarPointCloud();
-    this.buildSaltoAngelParticles();
+    this.buildConnectedSaltoAngelRibbon();
+    this.buildSaltoAngelMist();
 
     this.bindEvents();
     this.updateCamera(0);
@@ -177,6 +181,7 @@ export class AuyanScene {
       uDatumY: this.datumYUniform,
       uPulseY: this.pulseYUniform,
       uPulseStrength: this.pulseStrengthUniform,
+      uPlungePos: { value: WATERFALL_ANCHOR.basePos },
     };
     const mat = new THREE.ShaderMaterial({
       vertexShader: TEPUY_VERT,
@@ -233,12 +238,39 @@ export class AuyanScene {
     this.scene.add(points);
   }
 
-  private buildSaltoAngelParticles(): void {
-    const geo = buildWaterfallParticles(3200);
+  private buildConnectedSaltoAngelRibbon(): void {
+    const geo = buildConnectedWaterfallRibbon(28, 52);
     const uniforms = {
       uTime: { value: 0 },
-      uLipPos: { value: FALLS_LIP },
-      uDropHeight: { value: FALLS_LIP.y - FALLS_BASE_Y },
+      uDatumY: this.datumYUniform,
+      uPulseY: this.pulseYUniform,
+      uPulseStrength: this.pulseStrengthUniform,
+    };
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: WATERFALL_RIBBON_VERT,
+      fragmentShader: WATERFALL_RIBBON_FRAG,
+      uniforms,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = 4;
+    mesh.frustumCulled = false;
+    this.uniformsToTick.push(uniforms);
+    this.scene.add(mesh);
+  }
+
+  private buildSaltoAngelMist(): void {
+    const geo = buildWaterfallParticles(520);
+    const uniforms = {
+      uTime: { value: 0 },
+      uLipPos: { value: WATERFALL_ANCHOR.lip },
+      uOutDir: { value: WATERFALL_ANCHOR.outDir },
+      uSideDir: { value: WATERFALL_ANCHOR.sideDir },
+      uPlungePos: { value: WATERFALL_ANCHOR.basePos },
+      uDropHeight: { value: WATERFALL_ANCHOR.dropHeight },
       uPixelRatio: this.pixelRatioUniform,
     };
     const mat = new THREE.ShaderMaterial({
@@ -248,10 +280,10 @@ export class AuyanScene {
       transparent: true,
       depthTest: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
     });
     const points = new THREE.Points(geo, mat);
-    points.renderOrder = 4;
+    points.renderOrder = 5;
     points.frustumCulled = false;
     this.uniformsToTick.push(uniforms);
     this.scene.add(points);
@@ -274,7 +306,7 @@ export class AuyanScene {
     this.camera.aspect = w / h;
     this.camera.fov = w < 640 ? 48 : 37;
     this.camera.updateProjectionMatrix();
-    this.lookTarget.x = w < 640 ? 0.2 : -1.2;
+    this.lookTarget.x = w < 640 ? 2.4 : 0.6;
 
     this.pixelRatioUniform.value = dpr;
     this.renderer.setPixelRatio(dpr);
