@@ -44,9 +44,32 @@ export const HERO_ORBIT: OrbitTarget = {
 // 4. LiDAR cloud  5. Connected summit-river & Salto Angel silk veil  6. Subtle plunge mist wisps
 export const DRAW_CALL_COUNT = 6;
 
-const PULSE_DURATION_SEC = 2.4;
-const PULSE_COOLDOWN_SEC = 0.28;
-const MAX_CONCURRENT_PULSES = 4;
+export const PULSE_DURATION_SEC = 2.4;
+export const PULSE_COOLDOWN_SEC = 0.42;
+export const MAX_CONCURRENT_PULSES = 6;
+
+/**
+ * Allocates a free (finished) wave slot for a new Lacquer Crimson pulse.
+ * Guarantees an in-flight wave is NEVER overwritten or vanished mid-ascent, even when mashing Space/click!
+ */
+export function allocateCrimsonPulseSlot(
+  slots: number[],
+  nowSec: number,
+  lastFiredSec: number,
+): { fired: boolean; lastFiredSec: number } {
+  if (nowSec - lastFiredSec < PULSE_COOLDOWN_SEC) {
+    return { fired: false, lastFiredSec };
+  }
+  for (let i = 0; i < slots.length; i++) {
+    const age = nowSec - slots[i]!;
+    if (age < 0 || age > PULSE_DURATION_SEC) {
+      slots[i] = nowSec;
+      return { fired: true, lastFiredSec: nowSec };
+    }
+  }
+  // All slots currently gliding mid-flight: let them finish gracefully without killing any active wave
+  return { fired: false, lastFiredSec };
+}
 
 /**
  * Resolves a guaranteed collision-free 3D camera position for any (azimuth, elevation, distance)
@@ -107,17 +130,16 @@ export class AuyanScene {
 
   private readonly pixelRatioUniform = { value: 1 };
   private readonly datumYUniform = { value: 14.0 };
-  private readonly pulseYsUniform = { value: new THREE.Vector4(-20, -20, -20, -20) };
-  private readonly pulseProgsUniform = { value: new THREE.Vector4(0, 0, 0, 0) };
-  private readonly pulseStrsUniform = { value: new THREE.Vector4(0, 0, 0, 0) };
+  private readonly pulseYsUniform = { value: new Float32Array(MAX_CONCURRENT_PULSES).fill(-20) };
+  private readonly pulseProgsUniform = { value: new Float32Array(MAX_CONCURRENT_PULSES) };
+  private readonly pulseStrsUniform = { value: new Float32Array(MAX_CONCURRENT_PULSES) };
   private readonly uniformsToTick: Array<{ uTime: { value: number } }> = [];
   private readonly onFirstInteract?: () => void;
 
   private rafId = 0;
   private startTime = performance.now();
-  // Ring buffer of up to 4 overlapping Lacquer Crimson waves (never hard-restarts an in-flight wave!)
-  private readonly pulseStartsSec: number[] = [0.25, -100, -100, -100];
-  private nextPulseSlot = 1;
+  // Pool of 6 independent Lacquer Crimson waves — live waves are NEVER evicted mid-flight!
+  private readonly pulseStartsSec: number[] = [0.25, -100, -100, -100, -100, -100];
   private lastPulseFiredSec = 0.25;
   private disposed = false;
   private hasInteracted = false;
@@ -199,12 +221,8 @@ export class AuyanScene {
 
   private triggerCrimsonPulse(): void {
     const nowSec = (performance.now() - this.startTime) * 0.001;
-    // Gentle cooldown avoids erratic stacking on rapid double-clicks/held Space while letting
-    // overlapping waves glide naturally to completion without EVER resetting an in-flight wave!
-    if (nowSec - this.lastPulseFiredSec < PULSE_COOLDOWN_SEC) return;
-    this.lastPulseFiredSec = nowSec;
-    this.pulseStartsSec[this.nextPulseSlot] = nowSec;
-    this.nextPulseSlot = (this.nextPulseSlot + 1) % MAX_CONCURRENT_PULSES;
+    const res = allocateCrimsonPulseSlot(this.pulseStartsSec, nowSec, this.lastPulseFiredSec);
+    this.lastPulseFiredSec = res.lastFiredSec;
   }
 
   private markInteracted(): void {
@@ -438,10 +456,10 @@ export class AuyanScene {
     const breath = Math.sin(elapsedSec * 0.34) * 1.15;
     this.datumYUniform.value = THREE.MathUtils.clamp(cursorElev + breath, 2.2, 23.2);
 
-    // Evaluate all 4 concurrent Lacquer Crimson wave slots independently (zero jarring restarts!)
-    const ys = [-20, -20, -20, -20];
-    const progs = [0, 0, 0, 0];
-    const strs = [0, 0, 0, 0];
+    // Evaluate all 6 concurrent Lacquer Crimson wave slots independently (live waves never vanish!)
+    const ys = this.pulseYsUniform.value;
+    const progs = this.pulseProgsUniform.value;
+    const strs = this.pulseStrsUniform.value;
 
     for (let i = 0; i < MAX_CONCURRENT_PULSES; i++) {
       const age = elapsedSec - this.pulseStartsSec[i]!;
@@ -453,12 +471,12 @@ export class AuyanScene {
         const fadeIn = Math.min(1.0, p / 0.12);
         const fadeOut = Math.min(1.0, (1.0 - p) / 0.28);
         strs[i] = fadeIn * fadeOut;
+      } else {
+        ys[i] = -20;
+        progs[i] = 0;
+        strs[i] = 0;
       }
     }
-
-    this.pulseYsUniform.value.set(ys[0]!, ys[1]!, ys[2]!, ys[3]!);
-    this.pulseProgsUniform.value.set(progs[0]!, progs[1]!, progs[2]!, progs[3]!);
-    this.pulseStrsUniform.value.set(strs[0]!, strs[1]!, strs[2]!, strs[3]!);
   }
 
   private updateCamera(elapsedSec: number): void {

@@ -21,7 +21,13 @@ import {
   TEPUY_FRAG,
   WATERFALL_RIBBON_FRAG,
 } from './shaders';
-import { DRAW_CALL_COUNT, resolveSafeCameraPosition } from './AuyanScene';
+import {
+  allocateCrimsonPulseSlot,
+  DRAW_CALL_COUNT,
+  MAX_CONCURRENT_PULSES,
+  PULSE_DURATION_SEC,
+  resolveSafeCameraPosition,
+} from './AuyanScene';
 import { COPY } from '../i18n';
 
 describe('Topographic Monument (Direction C) geometry & shader invariants', () => {
@@ -123,6 +129,26 @@ describe('Topographic Monument (Direction C) geometry & shader invariants', () =
         }
       }
     }
+  });
+
+  test('rapid crimson pulse triggers never overwrite or kill an in-flight wave', () => {
+    const slots = new Array<number>(MAX_CONCURRENT_PULSES).fill(-100);
+    let lastFired = -100;
+    const launchedStarts: number[] = [];
+
+    // Hammer triggers every 0.05s for 5 seconds
+    for (let step = 0; step <= 100; step++) {
+      const now = step * 0.05;
+      const beforeActive = slots.filter((t) => now - t >= 0 && now - t <= PULSE_DURATION_SEC);
+      const res = allocateCrimsonPulseSlot(slots, now, lastFired);
+      lastFired = res.lastFiredSec;
+      if (res.fired) launchedStarts.push(now);
+      // Every wave that was already active before this press MUST still be in slots untouched!
+      for (const activeT of beforeActive) {
+        expect(slots).toContain(activeT);
+      }
+    }
+    expect(launchedStarts.length).toBeGreaterThanOrEqual(8);
   });
 
   test('bilingual EN/ES dictionaries expose identical keys', () => {
