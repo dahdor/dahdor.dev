@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import * as THREE from 'three';
 import {
   buildConnectedWaterfallRibbon,
   buildHorizonBasin,
@@ -9,6 +10,7 @@ import {
   evaluateRimDistance,
   FALLS_BASE_Y,
   FALLS_LIP,
+  sampleLandscapeHeight,
   WATERFALL_ANCHOR,
 } from './terrainGen';
 import {
@@ -19,7 +21,7 @@ import {
   TEPUY_FRAG,
   WATERFALL_RIBBON_FRAG,
 } from './shaders';
-import { DRAW_CALL_COUNT } from './AuyanScene';
+import { DRAW_CALL_COUNT, resolveSafeCameraPosition } from './AuyanScene';
 import { COPY } from '../i18n';
 
 describe('Topographic Monument (Direction C) geometry & shader invariants', () => {
@@ -105,6 +107,21 @@ describe('Topographic Monument (Direction C) geometry & shader invariants', () =
       expect(src).not.toMatch(/\bfbm[345]\s*\(/);
       expect(src).toContain('acesFilm');
       expect(src).toContain('linearToSrgb');
+    }
+  });
+
+  test('360-degree camera collision resolver never clips inside cliff walls or terrain at min zoom', () => {
+    const target = new THREE.Vector3(0.6, 10.6, -7.8);
+    for (let ia = 0; ia < 72; ia++) {
+      const az = (ia / 72) * Math.PI * 2;
+      for (const el of [-0.04, 0.05, 0.15, 0.30, 0.45, 0.62]) {
+        const pos = resolveSafeCameraPosition(target, az, el, 36.0);
+        const h = sampleLandscapeHeight(pos.x, pos.z).y;
+        expect(pos.y).toBeGreaterThanOrEqual(h + 3.5);
+        if (pos.y < 26.5) {
+          expect(evaluateRimDistance(pos.x, pos.z)).toBeGreaterThanOrEqual(5.8);
+        }
+      }
     }
   });
 

@@ -19,6 +19,8 @@ import {
   buildLidarCloud,
   buildTepuyGeometry,
   buildWaterfallParticles,
+  evaluateRimDistance,
+  sampleLandscapeHeight,
   WATERFALL_ANCHOR,
 } from './terrainGen';
 
@@ -43,6 +45,57 @@ export const HERO_ORBIT: OrbitTarget = {
 export const DRAW_CALL_COUNT = 6;
 
 const PULSE_DURATION_SEC = 2.4;
+const PULSE_COOLDOWN_SEC = 0.28;
+const MAX_CONCURRENT_PULSES = 4;
+
+/**
+ * Resolves a guaranteed collision-free 3D camera position for any (azimuth, elevation, distance)
+ * so zooming and orbiting from ANY 360-degree angle can NEVER clip into the cliff walls, summit
+ * plateau, or talus slopes.
+ */
+export function resolveSafeCameraPosition(
+  lookTarget: THREE.Vector3,
+  az: number,
+  el: number,
+  dist: number,
+): THREE.Vector3 {
+  const sinAz = Math.sin(az);
+  const cosAz = Math.cos(az);
+  const cosEl = Math.cos(el);
+  const sinEl = Math.sin(el);
+
+  let effectiveDist = dist;
+  let cx = lookTarget.x + sinAz * cosEl * effectiveDist;
+  let cy = Math.max(4.4, lookTarget.y + sinEl * effectiveDist);
+  let cz = lookTarget.z + cosAz * cosEl * effectiveDist;
+
+  // If camera is below summit overhang height, push smoothly outside the sheer cliff perimeter (rimDist >= 6.2)
+  const cliffClearance = 6.2;
+  const summitClearHeight = 26.8;
+  if (cy < summitClearHeight) {
+    for (let step = 0; step < 28; step++) {
+      if (evaluateRimDistance(cx, cz) >= cliffClearance) break;
+      effectiveDist += 1.6;
+      cx = lookTarget.x + sinAz * cosEl * effectiveDist;
+      cy = Math.max(4.4, lookTarget.y + sinEl * effectiveDist);
+      cz = lookTarget.z + cosAz * cosEl * effectiveDist;
+      if (cy >= summitClearHeight) break;
+    }
+  }
+
+  // Enforce vertical clearance over a 5-point footprint around (cx, cz) so near-plane never kisses stone
+  const rFoot = 2.4;
+  const maxTerrainY = Math.max(
+    sampleLandscapeHeight(cx, cz).y,
+    sampleLandscapeHeight(cx + rFoot, cz).y,
+    sampleLandscapeHeight(cx - rFoot, cz).y,
+    sampleLandscapeHeight(cx, cz + rFoot).y,
+    sampleLandscapeHeight(cx, cz - rFoot).y,
+  );
+  cy = Math.max(cy, maxTerrainY + 3.8);
+
+  return new THREE.Vector3(cx, cy, cz);
+}
 
 export class AuyanScene {
   private readonly canvas: HTMLCanvasElement;
@@ -54,15 +107,18 @@ export class AuyanScene {
 
   private readonly pixelRatioUniform = { value: 1 };
   private readonly datumYUniform = { value: 14.0 };
-  private readonly pulseYUniform = { value: -10.0 };
-  private readonly pulseProgressUniform = { value: 0.0 };
-  private readonly pulseStrengthUniform = { value: 0.0 };
+  private readonly pulseYsUniform = { value: new THREE.Vector4(-20, -20, -20, -20) };
+  private readonly pulseProgsUniform = { value: new THREE.Vector4(0, 0, 0, 0) };
+  private readonly pulseStrsUniform = { value: new THREE.Vector4(0, 0, 0, 0) };
   private readonly uniformsToTick: Array<{ uTime: { value: number } }> = [];
   private readonly onFirstInteract?: () => void;
 
   private rafId = 0;
   private startTime = performance.now();
-  private pulseStartSec = 0.25; // Gentle signature Lacquer Crimson entrance scan on arrival
+  // Ring buffer of up to 4 overlapping Lacquer Crimson waves (never hard-restarts an in-flight wave!)
+  private readonly pulseStartsSec: number[] = [0.25, -100, -100, -100];
+  private nextPulseSlot = 1;
+  private lastPulseFiredSec = 0.25;
   private disposed = false;
   private hasInteracted = false;
 
@@ -142,7 +198,13 @@ export class AuyanScene {
   }
 
   private triggerCrimsonPulse(): void {
-    this.pulseStartSec = (performance.now() - this.startTime) * 0.001;
+    const nowSec = (performance.now() - this.startTime) * 0.001;
+    // Gentle cooldown avoids erratic stacking on rapid double-clicks/held Space while letting
+    // overlapping waves glide naturally to completion without EVER resetting an in-flight wave!
+    if (nowSec - this.lastPulseFiredSec < PULSE_COOLDOWN_SEC) return;
+    this.lastPulseFiredSec = nowSec;
+    this.pulseStartsSec[this.nextPulseSlot] = nowSec;
+    this.nextPulseSlot = (this.nextPulseSlot + 1) % MAX_CONCURRENT_PULSES;
   }
 
   private markInteracted(): void {
@@ -179,8 +241,8 @@ export class AuyanScene {
       uSunDir: { value: this.sunDir },
       uTime: { value: 0 },
       uDatumY: this.datumYUniform,
-      uPulseY: this.pulseYUniform,
-      uPulseStrength: this.pulseStrengthUniform,
+      uPulseYs: this.pulseYsUniform,
+      uPulseStrs: this.pulseStrsUniform,
       uPlungePos: { value: WATERFALL_ANCHOR.basePos },
     };
     const mat = new THREE.ShaderMaterial({
@@ -202,8 +264,8 @@ export class AuyanScene {
       fragmentShader: BASIN_FRAG,
       uniforms: {
         uSunDir: { value: this.sunDir },
-        uPulseProgress: this.pulseProgressUniform,
-        uPulseStrength: this.pulseStrengthUniform,
+        uPulseProgs: this.pulseProgsUniform,
+        uPulseStrs: this.pulseStrsUniform,
       },
     });
     const mesh = new THREE.Mesh(geo, mat);
@@ -219,8 +281,8 @@ export class AuyanScene {
       uTime: { value: 0 },
       uPixelRatio: this.pixelRatioUniform,
       uDatumY: this.datumYUniform,
-      uPulseY: this.pulseYUniform,
-      uPulseStrength: this.pulseStrengthUniform,
+      uPulseYs: this.pulseYsUniform,
+      uPulseStrs: this.pulseStrsUniform,
     };
     const mat = new THREE.ShaderMaterial({
       vertexShader: LIDAR_VERT,
@@ -243,8 +305,8 @@ export class AuyanScene {
     const uniforms = {
       uTime: { value: 0 },
       uDatumY: this.datumYUniform,
-      uPulseY: this.pulseYUniform,
-      uPulseStrength: this.pulseStrengthUniform,
+      uPulseYs: this.pulseYsUniform,
+      uPulseStrs: this.pulseStrsUniform,
     };
     const mat = new THREE.ShaderMaterial({
       vertexShader: WATERFALL_RIBBON_VERT,
@@ -364,7 +426,7 @@ export class AuyanScene {
     e.preventDefault();
     this.desired.distance = THREE.MathUtils.clamp(
       this.desired.distance + e.deltaY * 0.022,
-      26.0,
+      36.0,
       82.0,
     );
     this.markInteracted();
@@ -376,21 +438,27 @@ export class AuyanScene {
     const breath = Math.sin(elapsedSec * 0.34) * 1.15;
     this.datumYUniform.value = THREE.MathUtils.clamp(cursorElev + breath, 2.2, 23.2);
 
-    // Ascending Lacquer Crimson scan pulse from base to summit on click / Space / brand recenter
-    const pulseAge = elapsedSec - this.pulseStartSec;
-    if (pulseAge >= 0 && pulseAge <= PULSE_DURATION_SEC) {
-      const p = pulseAge / PULSE_DURATION_SEC;
-      const eased = 1.0 - Math.pow(1.0 - p, 2.2);
-      this.pulseProgressUniform.value = eased;
-      this.pulseYUniform.value = -0.5 + eased * 26.5;
-      const fadeIn = Math.min(1.0, p / 0.12);
-      const fadeOut = Math.min(1.0, (1.0 - p) / 0.28);
-      this.pulseStrengthUniform.value = fadeIn * fadeOut;
-    } else {
-      this.pulseStrengthUniform.value = 0.0;
-      this.pulseProgressUniform.value = 0.0;
-      this.pulseYUniform.value = -20.0;
+    // Evaluate all 4 concurrent Lacquer Crimson wave slots independently (zero jarring restarts!)
+    const ys = [-20, -20, -20, -20];
+    const progs = [0, 0, 0, 0];
+    const strs = [0, 0, 0, 0];
+
+    for (let i = 0; i < MAX_CONCURRENT_PULSES; i++) {
+      const age = elapsedSec - this.pulseStartsSec[i]!;
+      if (age >= 0 && age <= PULSE_DURATION_SEC) {
+        const p = age / PULSE_DURATION_SEC;
+        const eased = 1.0 - Math.pow(1.0 - p, 2.2);
+        progs[i] = eased;
+        ys[i] = -0.5 + eased * 26.5;
+        const fadeIn = Math.min(1.0, p / 0.12);
+        const fadeOut = Math.min(1.0, (1.0 - p) / 0.28);
+        strs[i] = fadeIn * fadeOut;
+      }
     }
+
+    this.pulseYsUniform.value.set(ys[0]!, ys[1]!, ys[2]!, ys[3]!);
+    this.pulseProgsUniform.value.set(progs[0]!, progs[1]!, progs[2]!, progs[3]!);
+    this.pulseStrsUniform.value.set(strs[0]!, strs[1]!, strs[2]!, strs[3]!);
   }
 
   private updateCamera(elapsedSec: number): void {
@@ -408,17 +476,13 @@ export class AuyanScene {
     const az = this.current.azimuth + breatheAz + this.dampedPointerX * 0.04;
     const el = THREE.MathUtils.clamp(
       this.current.elevation + breatheEl - this.dampedPointerY * 0.02,
-      -0.06,
+      -0.04,
       0.62,
     );
     const dist = this.current.distance;
 
-    const horiz = Math.cos(el) * dist;
-    this.camera.position.set(
-      this.lookTarget.x + Math.sin(az) * horiz,
-      Math.max(3.8, this.lookTarget.y + Math.sin(el) * dist),
-      this.lookTarget.z + Math.cos(az) * horiz,
-    );
+    const safePos = resolveSafeCameraPosition(this.lookTarget, az, el, dist);
+    this.camera.position.copy(safePos);
     this.camera.lookAt(this.lookTarget);
   }
 

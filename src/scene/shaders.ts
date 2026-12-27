@@ -175,8 +175,8 @@ precision highp float;
 uniform vec3 uSunDir;
 uniform float uTime;
 uniform float uDatumY;
-uniform float uPulseY;
-uniform float uPulseStrength;
+uniform vec4 uPulseYs;
+uniform vec4 uPulseStrs;
 uniform vec3 uPlungePos;
 
 varying vec3 vWorldPos;
@@ -184,6 +184,16 @@ varying vec3 vNormal;
 varying vec3 vMeta;
 
 ${GLSL_COMMON}
+
+float evalPulseTrail(float wy, float py, float str) {
+  float d = wy - py;
+  return exp(clamp(-abs(d) * (d < 0.0 ? 0.72 : 2.9), -20.0, 0.0)) * str;
+}
+
+float evalPulseHairline(float wy, float py, float str, float fw) {
+  float d = abs(wy - py);
+  return (1.0 - smoothstep(0.0, 2.3, d / max(fw, 0.042))) * str;
+}
 
 void main() {
   vec3 N = normalize(vNormal);
@@ -263,9 +273,22 @@ void main() {
   float cursorHairline = 1.0 - smoothstep(0.0, 1.85, dCursor / max(cursorFw, 0.030));
   float cursorVisible = smoothstep(0.8, 2.5, vWorldPos.y);
 
-  float dPulse = vWorldPos.y - uPulseY;
-  float pulseTrail = exp(clamp(-abs(dPulse) * (dPulse < 0.0 ? 0.72 : 2.9), -20.0, 0.0)) * uPulseStrength;
-  float pulseHairline = (1.0 - smoothstep(0.0, 2.3, abs(dPulse) / max(cursorFw, 0.042))) * uPulseStrength;
+  float pulseTrail = clamp(
+    evalPulseTrail(vWorldPos.y, uPulseYs.x, uPulseStrs.x) +
+    evalPulseTrail(vWorldPos.y, uPulseYs.y, uPulseStrs.y) +
+    evalPulseTrail(vWorldPos.y, uPulseYs.z, uPulseStrs.z) +
+    evalPulseTrail(vWorldPos.y, uPulseYs.w, uPulseStrs.w),
+    0.0,
+    1.35
+  );
+  float pulseHairline = clamp(
+    evalPulseHairline(vWorldPos.y, uPulseYs.x, uPulseStrs.x, cursorFw) +
+    evalPulseHairline(vWorldPos.y, uPulseYs.y, uPulseStrs.y, cursorFw) +
+    evalPulseHairline(vWorldPos.y, uPulseYs.z, uPulseStrs.z, cursorFw) +
+    evalPulseHairline(vWorldPos.y, uPulseYs.w, uPulseStrs.w, cursorFw),
+    0.0,
+    1.35
+  );
 
   float contourBoost = clamp(minorLine * 0.75 + majorLine * 1.15, 0.0, 1.25);
   vec3 crimsonAccent =
@@ -311,14 +334,19 @@ void main() {
 export const BASIN_FRAG = /* glsl */ `
 precision highp float;
 uniform vec3 uSunDir;
-uniform float uPulseProgress;
-uniform float uPulseStrength;
+uniform vec4 uPulseProgs;
+uniform vec4 uPulseStrs;
 
 varying vec3 vWorldPos;
 varying vec3 vNormal;
 varying vec2 vBasin;
 
 ${GLSL_COMMON}
+
+float evalRipple(float r, float prog, float str) {
+  float rippleR = 38.0 + prog * 115.0;
+  return exp(clamp(-abs(r - rippleR) * 0.14, -20.0, 0.0)) * str;
+}
 
 void main() {
   vec3 N = normalize(vNormal);
@@ -352,9 +380,15 @@ void main() {
   vec3 ringCol = mix(vec3(0.11, 0.15, 0.24), vec3(0.56, 0.28, 0.12), azWarm * 0.68);
   vec3 floorLines = ringCol * (minorRing * 0.11 + majorRing * 0.28 + rayLine * 0.055) * floorFade;
 
-  // Outward Lacquer Crimson (#C8102E) radial ripple across concentric basin rings on recenter
-  float rippleR = 38.0 + uPulseProgress * 115.0;
-  float rippleBand = exp(clamp(-abs(r - rippleR) * 0.14, -20.0, 0.0)) * uPulseStrength * floorFade;
+  // Outward Lacquer Crimson (#C8102E) radial ripples across concentric basin rings (4 concurrent waves!)
+  float rippleBand = clamp(
+    evalRipple(r, uPulseProgs.x, uPulseStrs.x) +
+    evalRipple(r, uPulseProgs.y, uPulseStrs.y) +
+    evalRipple(r, uPulseProgs.z, uPulseStrs.z) +
+    evalRipple(r, uPulseProgs.w, uPulseStrs.w),
+    0.0,
+    1.35
+  ) * floorFade;
   vec3 crimsonRipple = vec3(1.08, 0.020, 0.050) * rippleBand * (0.12 + 0.85 * max(minorRing, majorRing));
 
   // 2. Ghostly distant Gran Sabana tepuy outlines around the 360-degree horizon
@@ -389,8 +423,8 @@ attribute vec4 aLidar; // x = sunFactor, y = kind, z = phase, w = size
 uniform float uTime;
 uniform float uPixelRatio;
 uniform float uDatumY;
-uniform float uPulseY;
-uniform float uPulseStrength;
+uniform vec4 uPulseYs;
+uniform vec4 uPulseStrs;
 
 varying float vSunFactor;
 varying float vCrimson;
@@ -406,9 +440,14 @@ void main() {
   vec4 mv = viewMatrix * wp;
   gl_Position = projectionMatrix * mv;
 
-  // React smoothly to both the cursor datum and the ascending Lacquer Crimson recenter sweep
+  // React smoothly to both the cursor datum and up to 4 overlapping crimson recenter waves
   float cursorNear = exp(clamp(-abs(wp.y - uDatumY) * 1.75, -20.0, 0.0)) * 0.55;
-  float pulseNear = exp(clamp(-abs(wp.y - uPulseY) * 0.95, -20.0, 0.0)) * uPulseStrength * 1.15;
+  float pulseNear = (
+    exp(clamp(-abs(wp.y - uPulseYs.x) * 0.95, -20.0, 0.0)) * uPulseStrs.x +
+    exp(clamp(-abs(wp.y - uPulseYs.y) * 0.95, -20.0, 0.0)) * uPulseStrs.y +
+    exp(clamp(-abs(wp.y - uPulseYs.z) * 0.95, -20.0, 0.0)) * uPulseStrs.z +
+    exp(clamp(-abs(wp.y - uPulseYs.w) * 0.95, -20.0, 0.0)) * uPulseStrs.w
+  ) * 1.15;
   float crimson = clamp(cursorNear + pulseNear, 0.0, 1.0);
 
   float shimmer = 0.78 + 0.22 * sin(uTime * (1.2 + phase * 1.4) + phase * 62.8318);
@@ -470,8 +509,8 @@ export const WATERFALL_RIBBON_FRAG = /* glsl */ `
 precision highp float;
 uniform float uTime;
 uniform float uDatumY;
-uniform float uPulseY;
-uniform float uPulseStrength;
+uniform vec4 uPulseYs;
+uniform vec4 uPulseStrs;
 
 varying vec2 vUv;
 varying vec3 vWorldPos;
@@ -536,12 +575,15 @@ void main() {
   col = mix(col, riverGold, streamMask * 0.72);
   col += lipIvory * brinkCrest * 0.45;
 
-  // Subtle architectural Lacquer Crimson (#C8102E) glint where the elevation datum or pulse sweeps across the waterfall!
+  // Subtle architectural Lacquer Crimson (#C8102E) glint where the elevation datum or waves sweep across the waterfall!
   float dCursor = abs(vWorldPos.y - uDatumY);
-  float dPulse = abs(vWorldPos.y - uPulseY);
+  float pulseWaveHit =
+    exp(clamp(-abs(vWorldPos.y - uPulseYs.x) * 1.4, -20.0, 0.0)) * uPulseStrs.x +
+    exp(clamp(-abs(vWorldPos.y - uPulseYs.y) * 1.4, -20.0, 0.0)) * uPulseStrs.y +
+    exp(clamp(-abs(vWorldPos.y - uPulseYs.z) * 1.4, -20.0, 0.0)) * uPulseStrs.z +
+    exp(clamp(-abs(vWorldPos.y - uPulseYs.w) * 1.4, -20.0, 0.0)) * uPulseStrs.w;
   float crimsonHit = clamp(
-    exp(clamp(-dCursor * 2.4, -20.0, 0.0)) * 0.28 +
-    exp(clamp(-dPulse * 1.4, -20.0, 0.0)) * uPulseStrength * 0.85,
+    exp(clamp(-dCursor * 2.4, -20.0, 0.0)) * 0.28 + pulseWaveHit * 0.85,
     0.0,
     1.0
   );
