@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { DRAW_CALL_COUNT } from '../AuyanScene';
 import { MONUMENT_CENTER_X, MONUMENT_CENTER_Z } from '../terrain';
@@ -25,7 +27,7 @@ import {
 } from './particles';
 
 describe('WebGL2 / ANGLE D3D11 shader invariants', () => {
-  test('all 8 vertex and fragment shaders honor ANGLE D3D11 guards', () => {
+  test('all 8 vertex and fragment shaders honor ANGLE D3D11 guards and tone-mapping split', () => {
     const vertexShaders = [
       SKY_VERT,
       TEPUY_VERT,
@@ -36,16 +38,15 @@ describe('WebGL2 / ANGLE D3D11 shader invariants', () => {
       FALLS_VERT,
       MOTES_VERT,
     ];
-    const fragmentShaders = [
-      SKY_FRAG,
-      TEPUY_FRAG,
-      BASIN_FRAG,
+    const opaqueFragments = [SKY_FRAG, TEPUY_FRAG, BASIN_FRAG];
+    const transparentFragments = [
       MIST_VEIL_FRAG,
       LIDAR_FRAG,
       WATERFALL_RIBBON_FRAG,
       FALLS_FRAG,
       MOTES_FRAG,
     ];
+    const fragmentShaders = [...opaqueFragments, ...transparentFragments];
 
     expect(DRAW_CALL_COUNT).toBe(fragmentShaders.length);
     expect(vertexShaders.length).toBe(fragmentShaders.length);
@@ -56,9 +57,26 @@ describe('WebGL2 / ANGLE D3D11 shader invariants', () => {
       expect(src).not.toMatch(/\bfbm[345]\s*\(/);
     }
     for (const src of fragmentShaders) {
-      expect(src).toContain('acesFilm');
-      expect(src).toContain('linearToSrgb');
+      const mainIdx = src.indexOf('void main()');
+      expect(mainIdx).toBeGreaterThan(-1);
+      const mainBody = src.slice(mainIdx);
+      expect(mainBody).toMatch(/linearToSrgb\s*\(\s*acesFilm\s*\(/);
     }
+    for (const src of opaqueFragments) {
+      const mainBody = src.slice(src.indexOf('void main()'));
+      const srgbIdx = mainBody.indexOf('linearToSrgb(');
+      const ditherIdx = mainBody.indexOf('ignDither(');
+      expect(ditherIdx).toBeGreaterThan(srgbIdx);
+    }
+    for (const src of transparentFragments) {
+      const mainBody = src.slice(src.indexOf('void main()'));
+      expect(mainBody).not.toContain('ignDither(');
+    }
+
+    const sceneSrc = readFileSync(join(import.meta.dir, '..', 'AuyanScene.ts'), 'utf8');
+    expect(sceneSrc).toMatch(
+      /^\s*this\.renderer\.toneMapping\s*=\s*(?:THREE\.)?NoToneMapping\s*;/m,
+    );
   });
 
   test('GLSL monument center constant stays synced with terrain.ts', () => {

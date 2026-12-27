@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { ORBIT_BOUNDS } from './camera';
 import {
   buildConnectedWaterfallRibbon,
   buildHorizonBasin,
@@ -117,6 +118,7 @@ describe('Auyan-tepuy & Gran Sabana procedural geometry invariants', () => {
       for (const [vx, vz] of m.verts) {
         const r = Math.hypot(vx - MONUMENT_CENTER_X, vz - MONUMENT_CENTER_Z);
         expect(r).toBeGreaterThan(INNER_DISC_RADIUS + 12.0);
+        expect(r).toBeGreaterThan(ORBIT_BOUNDS.maxDistance + 12.0);
       }
     }
   });

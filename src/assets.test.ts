@@ -23,4 +23,12 @@ describe('static assets & HTML integrity', () => {
     expect(existsSync(ogCard)).toBe(true);
     expect(statSync(ogCard).size).toBeGreaterThan(0);
   });
+
+  test('preserves lowercase dahdor brand and exact public email in index.html', () => {
+    const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
+    expect(html).toContain('data-email="dahdxr@gmail.com"');
+    expect(html).toContain('<title>dahdor —');
+    expect(html).toContain('title="dahdor"');
+    expect(html).not.toMatch(/\bDahdor\b/);
+  });
 });
