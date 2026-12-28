@@ -81,7 +81,7 @@ function openMailto(email: string): void {
 
 async function handleEmailClick(e: MouseEvent): Promise<void> {
   if (!emailBtn) return;
-  const email = emailBtn.dataset.email || 'dahdxr@gmail.com';
+  const email = emailBtn.dataset.email || 'diego@dahdor.dev';
   let copied = false;
   try {
     if (navigator.clipboard && window.isSecureContext) {
